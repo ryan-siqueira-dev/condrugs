@@ -1,0 +1,458 @@
+import {
+  Suspense,
+  lazy,
+  useState,
+  useEffect,
+  useRef,
+  type FormEvent,
+} from "react";
+import { createRoot } from "react-dom/client";
+import { useRegisterSW } from "virtual:pwa-register/react";
+import {
+  BookOpen,
+  ChartColumn,
+  Pill,
+  BriefcaseMedical,
+  Settings,
+  LockKeyhole,
+  Download,
+  Upload,
+  RefreshCw,
+  SunMoon,
+  Smartphone,
+} from "lucide-react";
+import {
+  decodeBackup,
+  hasLocal,
+  merge,
+  unlock,
+  type Journal,
+  type JournalStore,
+} from "./store";
+import { Diary } from "./diary";
+import { Safety, Substances } from "./pages";
+import { Sheet, local } from "./shared";
+import "./style.css";
+const Stats = lazy(() => import("./Stats"));
+type Session = Awaited<ReturnType<typeof unlock>>;
+type Props = {
+  data: Journal;
+  store: JournalStore;
+  status: string;
+  lock: () => void;
+  commit: (data: Journal) => Promise<boolean>;
+};
+function Preferences({ data, store, lock, commit, status }: Props) {
+  const [file, setFile] = useState<File>(),
+    [message, setMessage] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  async function backup() {
+    try {
+      const sealed = await store.backup(data);
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(sealed)], { type: "application/json" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "journal-" + local().slice(0, 10) + ".json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch {
+      setMessage("Erro ao exportar o diário.");
+    }
+  }
+  async function restore(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    try {
+      if (!file || file.size > 32 * 1024 * 1024) throw Error();
+      const password = String(new FormData(e.currentTarget).get("password"));
+      const next = merge(data, await decodeBackup(await file.text(), password));
+      if (await commit(next))
+        setMessage(
+          "Experiências adicionadas: " +
+            (next.experiences.length - data.experiences.length),
+        );
+    } catch {
+      setMessage("Arquivo inválido, maior que 32 MB ou senha incorreta.");
+    }
+    setFile(undefined);
+  }
+  return (
+    <>
+      <h1>Ajustes</h1>
+      <h3>Conta e privacidade</h3>
+      <section>
+        <button className="row link" onClick={lock}>
+          <LockKeyhole />
+          Bloquear diário
+        </button>
+        <label>
+          <SunMoon />
+          Aparência
+          <select
+            value={data.theme}
+            onChange={(e) =>
+              commit({ ...data, theme: e.target.value as Journal["theme"] })
+            }
+          >
+            <option value="auto">Automática</option>
+            <option value="light">Clara</option>
+            <option value="dark">Escura</option>
+          </select>
+        </label>
+      </section>
+      <p>
+        Conta pessoal. O diário é bloqueado após cinco minutos de inatividade.
+      </p>
+      <h3>Dados</h3>
+      <section>
+        <div className="row">
+          <RefreshCw />
+          Sincronização <small>{status}</small>
+        </div>
+        <button className="row link" onClick={backup}>
+          <Download />
+          Exportar backup criptografado
+        </button>
+        <button className="row link" onClick={() => input.current?.click()}>
+          <Upload />
+          Importar backup
+        </button>
+        <input
+          hidden
+          type="file"
+          accept=".json,application/json"
+          ref={input}
+          onChange={(e) => {
+            setFile(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+      </section>
+      {message && <p role="status">{message}</p>}
+      <p>
+        Os registros ficam criptografados neste aparelho e no PC. Conecte o
+        Tailscale para sincronizar. Antes de limpar os dados do site, confira a
+        sincronização e exporte um backup. Guarde sua senha em local seguro.
+      </p>
+      <h3>Aplicativo</h3>
+      <section>
+        <div className="row">
+          <Smartphone />
+          Instalar no iPhone
+        </div>
+        <div className="info">
+          <p>
+            No Safari, toque em Compartilhar e depois em Adicionar à Tela de
+            Início. Abra o app instalado com o PC ligado e o Tailscale conectado
+            antes de usá-lo offline.
+          </p>
+        </div>
+        <a className="row" href="/COPYING.txt" target="_blank" rel="noreferrer">
+          Licença GPL v3
+        </a>
+      </section>
+      <p>
+        Adaptação independente do PsychonautWiki Journal de Isaak Hanimann,
+        versão aberta de 2022–2024.
+      </p>
+      {file && (
+        <Sheet title="Importar backup" close={() => setFile(undefined)}>
+          <form onSubmit={restore}>
+            <p>
+              Apenas experiências novas serão adicionadas. Edições e exclusões
+              locais serão mantidas.
+            </p>
+            <section>
+              <label>
+                Senha
+                <input
+                  name="password"
+                  type="password"
+                  placeholder="Senha do backup"
+                />
+              </label>
+            </section>
+            <p>Deixe em branco para o JSON da primeira versão web.</p>
+            <button className="primary">Importar</button>
+          </form>
+        </Sheet>
+      )}
+    </>
+  );
+}
+const tabs = [
+  ["Estatísticas", ChartColumn],
+  ["Diário", BookOpen],
+  ["Substâncias", Pill],
+  ["Segurança", BriefcaseMedical],
+  ["Ajustes", Settings],
+] as const;
+function App({ session, lock }: { session: Session; lock: () => void }) {
+  const [tab, change] = useState(1),
+    [data, set] = useState(session.data);
+  const saving = useRef(false);
+  const [status, report] = useState("Conectando…");
+  const [generation, refresh] = useState(0);
+  const running = useRef(false);
+  useEffect(() => {
+    let active = true;
+    async function sync() {
+      if (
+        !active ||
+        saving.current ||
+        running.current ||
+        document.hidden ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if (!navigator.onLine) {
+        report("Offline · salvo neste aparelho");
+        return;
+      }
+      running.current = true;
+      try {
+        const updated = await session.store.sync();
+        if (active && !saving.current) {
+          set(updated);
+          report("Sincronizado");
+        }
+      } catch (err) {
+        if (active)
+          report(
+            err instanceof Error &&
+              /^(O diário|Servidor vazio|Diário acima)/.test(err.message)
+              ? err.message
+              : "Sem sincronizar · salvo neste aparelho",
+          );
+      } finally {
+        running.current = false;
+      }
+    }
+    const initial = setTimeout(sync, 100);
+    const timer = setInterval(sync, 10000);
+    const events = ["online", "offline", "pageshow", "focus"];
+    for (const name of events) window.addEventListener(name, sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      active = false;
+      clearTimeout(initial);
+      clearInterval(timer);
+      for (const name of events) window.removeEventListener(name, sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [session, generation]);
+  async function commit(next: Journal) {
+    if (saving.current) return false;
+    saving.current = true;
+    try {
+      await session.store.save(next);
+      set(next);
+      report("Salvo neste aparelho");
+      refresh((n) => n + 1);
+      return true;
+    } catch (err) {
+      alert(
+        err instanceof Error && err.message.startsWith("O diário")
+          ? err.message
+          : "Não foi possível salvar. Confira o espaço disponível.",
+      );
+      return false;
+    } finally {
+      saving.current = false;
+    }
+  }
+  useEffect(() => {
+    document.documentElement.dataset.theme = data.theme;
+    return () => {
+      delete document.documentElement.dataset.theme;
+    };
+  }, [data.theme]);
+  useEffect(() => {
+    let last = Date.now();
+    function activity() {
+      if (Date.now() - last >= 300000) lock();
+      else last = Date.now();
+    }
+    function check() {
+      if (Date.now() - last >= 300000) lock();
+    }
+    const timer = setInterval(check, 1000);
+    const events = ["pointerdown", "keydown", "scroll", "input"];
+    for (const e of events) window.addEventListener(e, activity, true);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      clearInterval(timer);
+      for (const e of events) window.removeEventListener(e, activity, true);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [lock]);
+  const props = { status, data, commit, store: session.store, lock };
+  return (
+    <div className="app">
+      <nav>
+        <strong>
+          <img src="/192.png" width="39" alt="" />
+          Journal
+        </strong>
+        {tabs.map(([name, Icon], i) => (
+          <button
+            aria-current={tab === i ? "page" : undefined}
+            key={name}
+            onClick={() => {
+              change(i);
+              window.scrollTo(0, 0);
+            }}
+          >
+            <Icon />
+            {name}
+          </button>
+        ))}
+        <button className="lock" onClick={lock}>
+          <LockKeyhole />
+          Bloquear
+        </button>
+      </nav>
+      <main key={tab}>
+        <small className="sync-status" aria-live="polite">
+          {status}
+        </small>
+        {data.experiences.some((e) => e.title.startsWith("Revisar · ")) && (
+          <p>
+            Há versões diferentes da mesma experiência. Confira as cópias
+            marcadas com “Revisar” no diário.
+          </p>
+        )}
+        {
+          [
+            <Suspense fallback={<p>Carregando…</p>}>
+              <Stats {...props} />
+            </Suspense>,
+            <Diary {...props} />,
+            <Substances {...props} />,
+            <Safety />,
+            <Preferences {...props} />,
+          ][tab]
+        }
+      </main>
+    </div>
+  );
+}
+function Login({ enter }: { enter: (s: Session) => void }) {
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [offline, setOffline] = useState(!navigator.onLine),
+    [exists, setExists] = useState(false);
+  useEffect(() => {
+    hasLocal()
+      .then(setExists)
+      .catch(() => setError("O armazenamento do navegador está indisponível."));
+    function update() {
+      setOffline(!navigator.onLine);
+    }
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+  async function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      enter(
+        await unlock(
+          String(fields.get("email") || ""),
+          String(fields.get("password")),
+        ),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao acessar o diário.");
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="login">
+      <form onSubmit={login}>
+        <img width="92" src="/192.png" alt="" />
+        <h1>Journal</h1>
+        <p>PsychonautWiki</p>
+        <section>
+          {!offline && (
+            <label>
+              E-mail
+              <input
+                autoComplete="username"
+                type="email"
+                name="email"
+                required
+                placeholder="Seu e-mail"
+              />
+            </label>
+          )}
+          <label>
+            Senha
+            <input
+              type="password"
+              name="password"
+              autoComplete="current-password"
+              required
+              placeholder="Sua senha"
+            />
+          </label>
+        </section>
+        <button className="primary" disabled={busy || (offline && !exists)}>
+          {busy ? "Desbloqueando…" : offline ? "Desbloquear offline" : "Entrar"}
+        </button>
+        {error && (
+          <p className="red" role="alert">
+            {error}
+          </p>
+        )}
+        <p className="caption">
+          <LockKeyhole size={16} />
+          {offline && !exists
+            ? "Conecte-se para o primeiro acesso."
+            : "Diário privado · Dados criptografados"}
+        </p>
+      </form>
+    </div>
+  );
+}
+function Root() {
+  const [session, set] = useState<Session>();
+  const {
+    needRefresh: [refresh],
+    updateServiceWorker,
+  } = useRegisterSW();
+  function lock() {
+    session?.store.close();
+    set(undefined);
+  }
+  return (
+    <>
+      {session ? <App session={session} lock={lock} /> : <Login enter={set} />}
+      {refresh && (
+        <button
+          className="refresh"
+          onClick={() => {
+            if (
+              confirm(
+                "Atualizar o aplicativo? Alterações não salvas serão descartadas.",
+              )
+            )
+              void updateServiceWorker(true);
+          }}
+        >
+          Atualização disponível · Atualizar
+        </button>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Root />);

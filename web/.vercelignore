@@ -1,0 +1,9 @@
+*.local
+.env*
+tests
+scripts
+supabase
+node_modules
+dist
+backups
+*.sqlite*
