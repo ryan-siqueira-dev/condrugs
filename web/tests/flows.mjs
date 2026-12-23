@@ -40,7 +40,7 @@ for (const engine of [chromium, webkit]) {
       await fill("email", email);
       await fill("password", password);
       await tap("Entrar");
-      await see("Nova experiência");
+      await button("Nova experiência").waitFor();
     };
     const snap = async (name) => {
       assert(
@@ -49,6 +49,7 @@ for (const engine of [chromium, webkit]) {
         ),
       );
       await page.screenshot({
+        animations: "disabled",
         path: "/tmp/journal-" + engine.name() + "-" + name + ".png",
       });
     };
@@ -65,27 +66,68 @@ for (const engine of [chromium, webkit]) {
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
     });
-    await tap("Nova experiência");
-    await page.getByPlaceholder("Usar a data").fill("Experiência teste");
-    await page.getByPlaceholder("Nome", { exact: true }).fill("Caffeine");
-    await tap("Adicionar registro");
-    await page.getByPlaceholder("Nome", { exact: true }).last().fill("Teste");
+    const add = async (first, time) => {
+      await tap(first ? "Nova experiência" : "Adicionar registro");
+      await page.getByRole("searchbox").fill("Cafeína");
+      await tap("Cafeína");
+      await page.getByLabel("Via", { exact: true }).selectOption("oral");
+      await page.getByLabel("Quantidade", { exact: true }).fill("10");
+      await tap("Continuar");
+      if (first)
+        await page.getByPlaceholder("Usar a data").fill("Experiência teste");
+      await page.getByLabel("Início", { exact: true }).fill(time);
+      await tap("Salvar registro");
+      await button("Editar").waitFor();
+    };
+    await add(true, "2026-03-10T23:00");
+    await add(false, "2026-03-11T00:00");
+    await see("Dose acumulada");
+    await see("20 mg");
+    await tap("Duração e limites da estimativa");
+    await see("Efeitos residuais");
+    await tap("Fechar");
+    await tap("Editar");
     await page
       .getByPlaceholder("Notas da experiência")
       .fill("Notas privadas únicas");
+    await page.getByPlaceholder("Nome do local").fill("Local fictício");
+    await tap("Nota com horário");
+    await page.getByPlaceholder("Nota com horário").fill("Nota cronometrada");
+    await tap("Avaliação");
+    await page.getByLabel("Avaliação", { exact: true }).selectOption("++");
     await snap("form");
     await tap("Salvar experiência");
     await see("Notas privadas únicas");
+    await page
+      .locator("main button")
+      .filter({ hasText: "Nota cronometrada" })
+      .waitFor();
+    await page
+      .locator("main section")
+      .filter({ hasText: "Local fictício" })
+      .waitFor();
     await snap("detail");
     await tap("Favoritar experiência");
-    await page.locator("main").getByText("Diário").click();
+    await page
+      .locator("main")
+      .getByRole("button", { name: "Diário", exact: true })
+      .click();
     await snap("diary");
     await tap("Estatísticas");
-    await see("Frequência por substância");
+    await see("Minhas estatísticas");
+    await tap("Anos");
     await snap("stats");
+    await tap("Tolerância");
+    await see("Tolerância estimada");
+    await tap("Ajustes");
+    await button("Modo detalhado").click({ clickCount: 3 });
     await tap("Substâncias");
     await page.getByPlaceholder("Nome ou sinônimo").fill("caffeine");
-    await page.locator("main section button").first().click();
+    await page
+      .locator("main section button")
+      .filter({ hasText: "Cafeína" })
+      .first()
+      .click();
     await tap("Adicionar aos favoritos");
     await tap("Fechar");
     await tap("Segurança");
@@ -126,6 +168,15 @@ for (const engine of [chromium, webkit]) {
     await see("Experiência teste");
     await page.getByText("Experiência teste").click();
     await see("Notas privadas únicas");
+    await page
+      .locator("main button")
+      .filter({ hasText: "Nota cronometrada" })
+      .waitFor();
+    await page
+      .locator("main section")
+      .filter({ hasText: "Local fictício" })
+      .waitFor();
+    await see("20 mg");
     await tap("Editar");
     await page.getByPlaceholder("Notas da experiência").fill("Editado");
     await tap("Salvar experiência");
@@ -161,7 +212,7 @@ for (const engine of [chromium, webkit]) {
     await page.getByText("Exemplo legado").click();
     page.once("dialog", (d) => d.accept());
     await tap("Excluir experiência");
-    await see("Nova experiência");
+    await button("Nova experiência").waitFor();
     await page.clock.install();
     await page.clock.fastForward(301000);
     await see("Entrar");

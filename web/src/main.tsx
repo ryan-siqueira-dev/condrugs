@@ -20,6 +20,9 @@ import {
   RefreshCw,
   SunMoon,
   Smartphone,
+  Search,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import {
   decodeBackup,
@@ -45,6 +48,18 @@ type Props = {
 function Preferences({ data, store, lock, commit, status }: Props) {
   const [file, setFile] = useState<File>(),
     [message, setMessage] = useState("");
+  const taps = useRef<number[]>([]);
+  function toggleEye() {
+    const now = Date.now();
+    taps.current = [...taps.current.filter((t) => now - t < 1000), now];
+    if (taps.current.length >= 3) {
+      taps.current = [];
+      void commit({
+        ...data,
+        settings: { ...data.settings, detailed: !data.settings?.detailed },
+      });
+    }
+  }
   const input = useRef<HTMLInputElement>(null);
   async function backup() {
     try {
@@ -79,7 +94,41 @@ function Preferences({ data, store, lock, commit, status }: Props) {
   }
   return (
     <>
-      <h1>Ajustes</h1>
+      <div className="tools">
+        <h1>Ajustes</h1>
+        <button
+          className="round"
+          aria-label="Modo detalhado"
+          aria-pressed={!!data.settings?.detailed}
+          onClick={toggleEye}
+        >
+          {data.settings?.detailed ? <Eye /> : <EyeOff />}
+        </button>
+      </div>
+      <h3>Linha do tempo</h3>
+      <section>
+        {(
+          [
+            ["individual", "Mostrar registros separados"],
+            ["independent", "Alturas independentes"],
+            ["hideDots", "Ocultar pontos de dose"],
+          ] as const
+        ).map(([k, label]) => (
+          <label key={k}>
+            {label}
+            <input
+              type="checkbox"
+              checked={data.settings?.[k] ?? false}
+              onChange={(e) =>
+                commit({
+                  ...data,
+                  settings: { ...data.settings, [k]: e.target.checked },
+                })
+              }
+            />
+          </label>
+        ))}
+      </section>
       <h3>Conta e privacidade</h3>
       <section>
         <button className="row link" onClick={lock}>
@@ -173,7 +222,10 @@ function Preferences({ data, store, lock, commit, status }: Props) {
                 />
               </label>
             </section>
-            <p>Deixe em branco para o JSON da primeira versão web.</p>
+            <p>
+              Para JSON do iOS ou da primeira versão web, deixe a senha em
+              branco.
+            </p>
             <button className="primary">Importar</button>
           </form>
         </Sheet>
@@ -189,6 +241,7 @@ const tabs = [
   ["Ajustes", Settings],
 ] as const;
 function App({ session, lock }: { session: Session; lock: () => void }) {
+  const [searching, search] = useState(false);
   const [tab, change] = useState(1),
     [data, set] = useState(session.data);
   const saving = useRef(false);
@@ -289,6 +342,9 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
       window.removeEventListener("pageshow", check);
     };
   }, [lock]);
+  useEffect(() => {
+    if (!data.settings?.detailed && (tab === 2 || tab === 3)) change(1);
+  }, [data.settings?.detailed, tab]);
   const props = { status, data, commit, store: session.store, lock };
   return (
     <div className="app">
@@ -297,25 +353,44 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
           <img src="/192.png" width="39" alt="" />
           Journal
         </strong>
-        {tabs.map(([name, Icon], i) => (
-          <button
-            aria-current={tab === i ? "page" : undefined}
-            key={name}
-            onClick={() => {
-              change(i);
-              window.scrollTo(0, 0);
-            }}
-          >
-            <Icon />
-            {name}
-          </button>
-        ))}
+        <div className="tab-glass">
+          {tabs.map(
+            ([name, Icon], i) =>
+              ((i !== 2 && i !== 3) || data.settings?.detailed) && (
+                <button
+                  aria-current={tab === i ? "page" : undefined}
+                  key={name}
+                  onClick={() => {
+                    search(false);
+                    change(i);
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  <Icon />
+                  {name}
+                </button>
+              ),
+          )}
+        </div>
+        <button
+          className="search-tab"
+          aria-label="Buscar"
+          aria-pressed={searching}
+          onClick={() => {
+            change(1);
+            search(!searching);
+            window.scrollTo(0, 0);
+          }}
+        >
+          <Search />
+          <span>Buscar</span>
+        </button>
         <button className="lock" onClick={lock}>
           <LockKeyhole />
           Bloquear
         </button>
       </nav>
-      <main key={tab}>
+      <main key={tab} className={"tab-" + tab}>
         <small className="sync-status" aria-live="polite">
           {status}
         </small>
@@ -330,7 +405,11 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
             <Suspense fallback={<p>Carregando…</p>}>
               <Stats {...props} />
             </Suspense>,
-            <Diary {...props} />,
+            <Diary
+              {...props}
+              searching={searching}
+              endSearch={() => search(false)}
+            />,
             <Substances {...props} />,
             <Safety />,
             <Preferences {...props} />,

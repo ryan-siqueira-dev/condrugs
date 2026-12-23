@@ -1,9 +1,30 @@
 import { useState } from "react";
-import { Phone, ExternalLink, Star, ShieldCheck } from "lucide-react";
-
-import { clean, SearchBox, Sheet, Dots, arrow } from "./shared";
-import catalog from "./catalog.json";
+import {
+  Phone,
+  ExternalLink,
+  Star,
+  ShieldCheck,
+  Plus,
+  Check,
+} from "lucide-react";
+import { SearchBox, Sheet, arrow } from "./shared";
+import {
+  catalog,
+  display,
+  tint,
+  canonical,
+  clean,
+  routeLabel,
+  phases,
+  fmt,
+  warnings,
+  levels,
+  swatches,
+  type Duration,
+  lookup,
+} from "./substances";
 import type { Journal } from "./store";
+type Props = { data: Journal; commit: (next: Journal) => Promise<boolean> };
 const labels: Record<string, string> = {
   common: "Comum",
   psychedelic: "Psicodélico",
@@ -27,34 +48,276 @@ const labels: Record<string, string> = {
   antidepressant: "Antidepressivo",
   hypnotic: "Hipnótico",
 };
-export function Substances({
+export function Durations({ duration }: { duration?: Duration }) {
+  if (!duration) return <p>Tempo de efeito desconhecido para esta via.</p>;
+  const units: Record<string, string> = {
+    seconds: "s",
+    minutes: "min",
+    hours: "h",
+    days: "d",
+  };
+  return (
+    <div className="phases">
+      {(Object.keys(phases) as (keyof Duration)[]).map((k) => {
+        const r = duration[k];
+        if (!r || (r.min == null && r.max == null)) return null;
+        return (
+          <div key={k}>
+            <small>{phases[k]}</small>
+            <b>
+              {r.min == null ? "…" : fmt(r.min)}
+              {r.min !== r.max && "–" + (r.max == null ? "…" : fmt(r.max))}{" "}
+              {units[r.units]}
+            </b>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+export function namesInCatalog(data: Journal) {
+  return [
+    ...new Set([
+      ...Object.keys(data.profiles ?? {}).filter(
+        (k) => data.profiles?.[k].custom,
+      ),
+      ...catalog.map((s) => s.name),
+    ]),
+  ];
+}
+export function matches(name: string, query: string) {
+  const q = clean(query);
+  return (
+    !q ||
+    [name, display(name), ...(lookup(name)?.commonNames ?? [])].some((n) =>
+      clean(n).includes(q),
+    )
+  );
+}
+export function Profile({
   data,
   commit,
-}: {
-  data: Journal;
-  commit: (d: Journal) => Promise<boolean>;
-}) {
+  name,
+  close,
+}: { name: string; close: () => void } & Props) {
+  const [label, rename] = useState(name),
+    [unit, setUnit] = useState(data.profiles?.[name]?.unit ?? ""),
+    [color, setColor] = useState(tint(data, name)),
+    [description, describe] = useState(
+      data.profiles?.[name]?.description ?? "",
+    );
+  const key = canonical(label),
+    custom = !lookup(key);
+  return (
+    <Sheet title={name ? "Cor e unidade" : "Nova substância"} close={close}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (
+            key &&
+            (await commit({
+              ...data,
+              profiles: {
+                ...data.profiles,
+                [key]: { color, unit: unit.trim(), custom, description },
+              },
+            }))
+          )
+            close();
+        }}
+      >
+        <section>
+          <label>
+            Nome
+            <input
+              aria-label="Nome personalizado"
+              required
+              disabled={!!name}
+              value={label}
+              onChange={(e) => rename(e.target.value)}
+            />
+          </label>
+          <label>
+            Unidade
+            <input
+              placeholder="Ex. porção"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+            />
+          </label>
+          {custom && (
+            <textarea
+              placeholder="Descrição"
+              value={description}
+              onChange={(e) => describe(e.target.value)}
+            />
+          )}
+        </section>
+        <h3>Cor da substância</h3>
+        <section className="palette">
+          {swatches.map((c, i) => (
+            <button
+              type="button"
+              key={c}
+              aria-label={"Cor " + (i + 1)}
+              style={{ background: c }}
+              onClick={() => setColor(c)}
+            >
+              {color === c && <Check />}
+            </button>
+          ))}
+        </section>
+        <button
+          disabled={
+            !key ||
+            (!name && (!custom || Object.hasOwn(data.profiles ?? {}, key)))
+          }
+          className="primary"
+        >
+          Salvar
+        </button>
+      </form>
+    </Sheet>
+  );
+}
+function CatalogDetail({
+  name,
+  data,
+  commit,
+  close,
+}: Props & { name: string; close: () => void }) {
+  const s = lookup(name),
+    favorite = data.favorites.includes(name);
+  const [edit, set] = useState(false);
+  const t = s?.tolerance;
+  const texts: [string, string | undefined][] = [
+    ["Resumo", s?.summary ?? data.profiles?.[name]?.description],
+    ["Efeitos", s?.effectsSummary],
+    ["Riscos", s?.generalRisks],
+    ["Longo prazo", s?.longtermRisks],
+    ["Toxicidade", s?.toxicities?.join(" ")],
+    ["Potencial de dependência", s?.addictionPotential],
+  ];
+  return (
+    <Sheet title="Substância" close={close}>
+      <h1>{display(name)}</h1>
+      <p>
+        {[...new Set([name, ...(s?.commonNames ?? [])])]
+          .filter((x) => x !== display(name))
+          .join(", ")}
+      </p>
+      <section>
+        <button
+          className="row link"
+          onClick={() =>
+            commit({
+              ...data,
+              favorites: favorite
+                ? data.favorites.filter((n) => n !== name)
+                : [...data.favorites, name],
+            })
+          }
+        >
+          <Star fill={favorite ? "currentColor" : "none"} />
+          {favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"}
+        </button>
+        <button className="row link" onClick={() => set(true)}>
+          <span className="strip" style={{ background: tint(data, name) }} />
+          Cor e unidade {arrow}
+        </button>
+      </section>
+      {edit && (
+        <Profile
+          data={data}
+          commit={commit}
+          name={name}
+          close={() => set(false)}
+        />
+      )}
+      <h2>Tempo de efeito</h2>
+      {s?.roas.length ? (
+        s.roas.map((r) => (
+          <section key={r.name} className="info">
+            <b>{routeLabel(r.name)}</b>
+            <Durations duration={r.duration} />
+          </section>
+        ))
+      ) : (
+        <p>Sem duração cadastrada.</p>
+      )}
+      <p>
+        Intervalos estimados. Os dados e textos originais em inglês vêm do
+        catálogo arquivado e podem estar desatualizados.
+      </p>
+      <h2>Interações</h2>
+      {levels.map(
+        (k) =>
+          !!s?.interactions?.[k]?.length && (
+            <section className="info" key={k}>
+              <b>{warnings[k]}</b>
+              <p>{s.interactions[k].join(", ")}</p>
+            </section>
+          ),
+      )}
+      <p>
+        A lista é incompleta. Ausência de alerta não significa que uma
+        combinação seja segura.
+      </p>
+      {t && (
+        <>
+          <h2>Tolerância</h2>
+          <section className="info">
+            {t.full && <p>Desenvolvimento · {t.full}</p>}
+            {t.half && <p>Metade · {t.half}</p>}
+            {t.zero && <p>Retorno à referência · {t.zero}</p>}
+            {!!s?.crossTolerances?.length && (
+              <p>Cruzada · {s.crossTolerances.join(", ")}</p>
+            )}
+          </section>
+        </>
+      )}
+      {texts.map(
+        ([label, body]) =>
+          body && (
+            <section key={label} className="info">
+              <b>{label}</b>
+              <p>{body}</p>
+            </section>
+          ),
+      )}
+      {s?.url && (
+        <a className="row" href={s.url} target="_blank" rel="noreferrer">
+          Abrir na PsychonautWiki <ExternalLink size={17} />
+        </a>
+      )}
+    </Sheet>
+  );
+}
+export function Substances({ data, commit }: Props) {
   const [q, search] = useState(""),
     [category, setCategory] = useState(""),
-    [favorites, filter] = useState(false);
-  const [item, show] = useState<(typeof catalog)[number]>();
-  const found = catalog.filter(
-    (s) =>
-      [s.name, ...s.aliases].some((n) => clean(n).includes(clean(q.trim()))) &&
-      (!category || s.categories.includes(category)) &&
-      (!favorites || data.favorites.includes(s.name)),
+    [favorites, filter] = useState(false),
+    [item, show] = useState<string>(),
+    [adding, add] = useState(false);
+  const found = namesInCatalog(data).filter(
+    (n) =>
+      matches(n, q) &&
+      (!category || lookup(n)?.categories.includes(category)) &&
+      (!favorites || data.favorites.includes(n)),
   );
-  const favorite = item && data.favorites.includes(item.name);
   return (
     <>
       <div className="tools">
         <h1>Substâncias</h1>
         <button
-          aria-pressed={favorites}
           aria-label="Filtrar favoritos"
+          aria-pressed={favorites}
           onClick={() => filter(!favorites)}
         >
           <Star fill={favorites ? "currentColor" : "none"} />
+        </button>
+        <button aria-label="Nova substância" onClick={() => add(true)}>
+          <Plus />
         </button>
       </div>
       <SearchBox value={q} set={search} placeholder="Nome ou sinônimo" />
@@ -67,71 +330,40 @@ export function Substances({
           <option value="">Todas as categorias</option>
           {Object.entries(labels)
             .sort((a, b) => a[1].localeCompare(b[1]))
-            .map(([v, k]) => (
-              <option value={v} key={v}>
-                {k}
+            .map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
               </option>
             ))}
         </select>
         <small>{found.length} resultados</small>
       </div>
       <section>
-        {found.map((s) => (
-          <button key={s.name} className="row" onClick={() => show(s)}>
-            <Dots list={[s.name]} />
+        {found.map((n) => (
+          <button className="row" key={n} onClick={() => show(n)}>
+            <span className="strip" style={{ background: tint(data, n) }} />
             <span className="grow">
-              {s.name}
+              {display(n)}
               <small>
-                {s.categories.map((k) => labels[k] ?? k).join(" · ")}
+                {lookup(n)
+                  ?.categories.map((c) => labels[c] ?? c)
+                  .join(", ") || "Personalizado"}
               </small>
             </span>
-            {data.favorites.includes(s.name) && (
-              <Star size={16} fill="currentColor" />
-            )}
-            {arrow}
+            {data.favorites.includes(n) && <Star size={16} />} {arrow}
           </button>
         ))}
       </section>
       {item && (
-        <Sheet title="Substância" close={() => show(undefined)}>
-          <h1>{item.name}</h1>
-          <section>
-            <div className="info">
-              <b>Categorias</b>
-              <p>
-                {item.categories.map((k) => labels[k] ?? k).join(", ") ||
-                  "Sem classificação"}
-              </p>
-              {!!item.aliases.length && (
-                <>
-                  <b>Outros nomes</b>
-                  <p>{item.aliases.join(", ")}</p>
-                </>
-              )}
-            </div>
-            <button
-              className="row link"
-              onClick={() =>
-                commit({
-                  ...data,
-                  favorites: favorite
-                    ? data.favorites.filter((n) => n !== item.name)
-                    : [...data.favorites, item.name],
-                })
-              }
-            >
-              <Star fill={favorite ? "currentColor" : "none"} />
-              {favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"}
-            </button>
-            <a className="row" href={item.url} target="_blank" rel="noreferrer">
-              Abrir na PsychonautWiki <ExternalLink size={17} />
-            </a>
-          </section>
-          <p>
-            Catálogo da versão arquivada. As informações podem estar
-            desatualizadas.
-          </p>
-        </Sheet>
+        <CatalogDetail
+          name={item}
+          data={data}
+          commit={commit}
+          close={() => show(undefined)}
+        />
+      )}
+      {adding && (
+        <Profile name="" data={data} commit={commit} close={() => add(false)} />
       )}
     </>
   );

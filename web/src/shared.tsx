@@ -13,56 +13,7 @@ export function date(time: string) {
     year: "numeric",
   });
 }
-export const clean = (text: string) =>
-  text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-export function color(name: string) {
-  const colors = [
-    "#0a84ff",
-    "#ff375f",
-    "#af52de",
-    "#ef7900",
-    "#008e88",
-    "#5856d6",
-    "#e04c8c",
-    "#26b95c",
-  ];
-  if (["caffeine", "cafeina"].includes(clean(name))) return "#26b95c";
-  return colors[
-    Array.from(clean(name)).reduce(
-      (h, c) => (31 * h + c.charCodeAt(0)) >>> 0,
-      0,
-    ) % colors.length
-  ];
-}
 export const latest = (e: Experience) => e.records[e.records.length - 1].time;
-export const names = (e: Experience) =>
-  Array.from(new Set(e.records.map((r) => r.substance)));
-export function Dots({ list }: { list: string[] }) {
-  return (
-    <span
-      className="disk"
-      style={{
-        background:
-          "conic-gradient(" +
-          list
-            .map(
-              (n, i) =>
-                color(n) +
-                " " +
-                (i / list.length) * 100 +
-                "% " +
-                ((i + 1) / list.length) * 100 +
-                "%",
-            )
-            .join(",") +
-          ")",
-      }}
-    />
-  );
-}
 export function SearchBox({
   value,
   set,

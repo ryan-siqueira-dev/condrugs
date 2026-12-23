@@ -96,6 +96,8 @@ const server = createServer(async (req, res) => {
     if (path === "/api/session") return await session(req, res);
     if (path === "/api/journal") {
       if (!authorized(req)) return end(401);
+      // Older clients strip unknown properties from encrypted records.
+      if (req.headers["x-journal-schema"] !== "3") return end(426);
       if (req.method === "GET") {
         const row = read.get();
         if (!row) return end(204);

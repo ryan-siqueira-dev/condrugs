@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node tests/flows.mjs",
-    "test:sync": "node tests/sync.mjs"
+    "test:sync": "node tests/sync.mjs",
+    "test:domain": "node tests/domain.mjs",
+    "test:layout": "node tests/layout.mjs"
   },
   "dependencies": {
     "dexie": "4.4.7",

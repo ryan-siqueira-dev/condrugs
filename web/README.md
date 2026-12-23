@@ -1,6 +1,6 @@
 # Journal Web
 
-Adaptação pessoal independente do [PsychonautWiki Journal para iOS](https://github.com/isaakhanimann/psychonautwiki-journal-ios), revisão ad39249a. A interface web usa React, TypeScript e Vite. O catálogo de 289 nomes, sinônimos e categorias foi extraído de substances.json. O ícone veio do AppIcon original. Copyright 2022 Isaak Hanimann. Consulte a licença GPL-3.0-or-later em public/COPYING.txt.
+Adaptação pessoal independente do [PsychonautWiki Journal para iOS](https://github.com/isaakhanimann/psychonautwiki-journal-ios), revisão ad39249a. A interface web usa React, TypeScript e Vite. O catálogo e a lógica das experiências, curvas e classificações vêm da versão aberta 11.11. As telas públicas na [App Store](https://apps.apple.com/br/app/psychonautwiki-journal/id1582059415) serviram de referência visual para a versão web. O ícone veio do AppIcon original. Copyright 2022 Isaak Hanimann. Consulte a licença GPL-3.0-or-later em public/COPYING.txt.
 
 ## Uso no PC e no iPhone
 
@@ -8,11 +8,36 @@ Conecte o Tailscale e abra o endereço privado do Journal indicado por `tailscal
 
 O PC também aceita http://127.0.0.1:4188. Cada origem e cada perfil de navegador mantêm seu próprio cache. Prefira o endereço HTTPS nos dois aparelhos. Se o PC estiver desligado ou inacessível, abra um app já usado com conexão. Alterações salvas permanecem no aparelho até a próxima sincronização com o diário desbloqueado. O navegador pode remover o armazenamento local.
 
+Se aparecer **Atualização disponível**, salve os formulários, toque em **Atualizar** e desbloqueie o diário novamente nos dois aparelhos. O servidor exige o cabeçalho `X-Journal-Schema: 3` nas leituras e gravações do diário. Versões antigas recebem HTTP 426 para impedir que apaguem os novos campos. O formato do envelope criptografado continua na versão 2.
+
+## Diário
+
+<p>
+  <img src="docs/diario.png" width="29%" alt="Diário com indicadores de cor">
+  <img src="docs/experiencia.png" width="29%" alt="Experiência com curvas sobrepostas">
+  <img src="docs/estatisticas.png" width="29%" alt="Gráfico empilhado das administrações">
+</p>
+
+Capturas do WebKit com dados fictícios. A interface inicia em modo discreto. Em **Ajustes**, toque três vezes rapidamente no olho para exibir ou ocultar **Substâncias** e **Segurança**. A busca no diário, os favoritos, o calendário e as estatísticas ficam disponíveis nos dois modos.
+
+- Use **+** para registrar uma substância. Confira a via, a unidade e o horário. O diário sugere uma experiência próxima com base na primeira e na última administração. É possível escolher outra ou criar uma nova.
+- Abra um registro para editar. Para adicionar notas com horário, avaliações e localização opcional, use o lápis da experiência. O relógio alterna o formato dos horários. O atalho `/#latest` abre a experiência mais recente.
+- Toque nas curvas para ver o horário e as fases estimadas. Em **Duração e limites da estimativa**, amplie o gráfico e consulte os intervalos de cada via. As opções de **Ajustes** permitem separar os registros repetidos, normalizar a altura por substância e via e ocultar os pontos de classificação.
+- **Dose acumulada** agrupa registros próprios repetidos na mesma experiência. Os totais ficam separados por via. Uma quantidade ausente ou unidades incompatíveis tornam o total desconhecido. Os registros individuais continuam visíveis.
+- **Estatísticas** permite selecionar experiências, administrações ou dosagem. O ícone de pulso abre as janelas de tolerância. O calendário altera a data final e cada linha abre o histórico da substância.
+
+### Origem e limites
+
+O catálogo offline inclui 289 substâncias, 401 combinações de substância e via e informações de duração para 281 substâncias. Use `node scripts/catalog.mjs` nesta pasta para regenerar o arquivo a partir de `substances.json` e de `InteractionChecker.swift`. As descrições originais permanecem em inglês. Os dados são históricos, incompletos e podem divergir de versões posteriores do app e até de testes antigos do próprio projeto.
+
+As curvas representam estimativas relativas. Linhas tracejadas indicam trechos incertos. Lacunas sem duração não ganham uma curva inventada. As fases e o intervalo total vêm de campos distintos e podem divergir. A soma registrada não mede concentração no organismo. O catálogo e os gráficos não estabelecem segurança para dirigir, repetir uma dose ou combinar substâncias. A reprodução web não inclui integrações nativas com Siri, Live Activities ou Dynamic Island.
+
 ## Operação
 
 Os comandos de gerenciamento são executados nesta pasta.
 
 ```sh
+mkdir -p -m 700 backups
 docker compose up -d --build
 docker compose ps
 docker compose logs -f
@@ -34,10 +59,22 @@ A sincronização roda ao desbloquear, salvar, recuperar a conexão, voltar ao a
 
 O volume journal_diary persiste após reiniciar ou executar `docker compose down`. **Não use down -v** se quiser manter os dados. A partir da primeira gravação no servidor, o processo verifica a cada hora e ao iniciar se há um snapshot SQLite do dia (UTC). Os arquivos ficam em backups/ por 30 dias. O indicador de saúde do container sinaliza erro na geração. Mantenha uma cópia fora do PC para o caso de falha do disco.
 
-Em Ajustes, exporte também o backup JSON criptografado. Para migrar da versão anterior, exporte em cada navegador ou app que contenha dados e importe no endereço novo usando a senha da exportação. A importação adiciona experiências novas e favoritos, preservando edições e exclusões locais. Também aceita JSON web v1 sem senha. Os arquivos SQLite não são JSON.
+Em Ajustes, exporte também o backup JSON criptografado. Para migrar da versão anterior, exporte em cada navegador ou app que contenha dados e importe no endereço novo usando a senha da exportação. A importação adiciona experiências novas e favoritos, preservando edições e exclusões locais. Também aceita JSON web v1 e arquivos JSON de exportação do iOS sem senha, como os exemplos da pasta `Sample Files`. Os horários do iOS são convertidos para a hora local do dispositivo de importação. A data de criação identifica as experiências importadas para evitar duplicatas. Preserve o arquivo original. Os arquivos SQLite não são JSON.
 
 Para recuperar um snapshot sem substituir o banco ativo, copie o arquivo selecionado para uma pasta temporária privada com o nome journal.sqlite. Com Node 24 ou superior e o frontend compilado, inicie `HOST=127.0.0.1 PORT=4190 DATA_DIR=/caminho/da/pasta node --env-file=.env server.mjs`. Em um perfil descartável, abra http://127.0.0.1:4190, entre, valide os dados e exporte o JSON. Encerre o servidor temporário. Importe no app principal para adicionar itens ausentes. Para recuperar uma edição ou exclusão já sincronizada, recrie a experiência com um novo identificador no diário principal.
 
 ## Testes
 
-Use Node 24 ou superior, npm ci e npm run build. Execute npm test e npm run test:sync com Chromium e WebKit do Playwright instalados. CHROME_PATH e WEBKIT_PATH aceitam caminhos alternativos. Os testes iniciam servidores isolados com SQLite temporário e credenciais fictícias. Para testar a aplicação completa manualmente, use Docker Compose. O servidor Vite isolado não inclui a API SQLite.
+Use Node 24 ou superior e instale Chromium e WebKit do Playwright. As variáveis `CHROME_PATH` e `WEBKIT_PATH` aceitam executáveis alternativos. Execute os comandos nesta pasta, mantendo o restante do repositório para os testes dos exemplos Swift.
+
+```sh
+npm ci
+npx playwright install chromium webkit
+npm run build
+npm run test:domain
+npm test
+npm run test:sync
+npm run test:layout
+```
+
+Os testes usam servidores isolados, SQLite temporário e credenciais fictícias. A suíte de layout gera capturas em `/tmp/condrugs-*.png`. O WebKit simula o tamanho e a entrada por toque. A instalação pela tela inicial, os gestos e a retomada no iPhone físico ainda precisam ser conferidos. Para uso real, inicie o Docker Compose. O Vite isolado não inclui a API SQLite.

@@ -5,6 +5,16 @@ import session from "./api/session.js";
 export default defineConfig(({ mode }) => {
   Object.assign(process.env, loadEnv(mode, process.cwd(), "JOURNAL_"));
   return {
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.endsWith("/src/catalog.json")) return "catalog";
+            if (id.includes("/node_modules/zod/")) return "validation";
+          },
+        },
+      },
+    },
     plugins: [
       react(),
       {
@@ -25,6 +35,7 @@ export default defineConfig(({ mode }) => {
           display: "standalone",
           scope: "/",
           start_url: "/",
+          shortcuts: [{ name: "Última experiência", url: "/#latest" }],
           lang: "pt-BR",
           theme_color: "#f2f2f7",
           background_color: "#f2f2f7",

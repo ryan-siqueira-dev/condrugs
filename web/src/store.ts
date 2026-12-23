@@ -1,4 +1,5 @@
-import { empty, reconcile, same } from "./reconcile";
+import { nativeJournal } from "./native.ts";
+import { empty, reconcile, same } from "./reconcile.ts";
 import Dexie, { type Table } from "dexie";
 import { z } from "zod";
 const text = z.string();
@@ -8,6 +9,14 @@ const record = z.object({
   id,
   substance: text.trim().min(1),
   amount: text,
+  originalAmount: text.optional(),
+  value: z.number().nonnegative().optional(),
+  unit: text.optional(),
+  estimate: z.boolean().optional(),
+  deviation: z.number().nonnegative().optional(),
+  endTime: when.optional(),
+  delay: z.number().min(0).max(4).optional(),
+  consumer: text.optional(),
   route: text,
   time: when,
   notes: text,
@@ -19,12 +28,45 @@ const experience = z.object({
   favorite: z.boolean(),
   records: z.array(record).min(1),
   updatedAt: text,
+  location: text.optional(),
+  coordinates: z.tuple([z.number(), z.number()]).optional(),
+  events: z
+    .array(
+      z.object({
+        id,
+        time: when.or(z.literal("")),
+        text,
+        kind: z.enum(["note", "rating"]),
+        visible: z.boolean().optional(),
+      }),
+    )
+    .optional(),
 });
 const state = z.object({
   experiences: z.array(experience),
   theme: z.enum(["auto", "light", "dark"]),
   favorites: z.array(text),
   deleted: z.record(text, text),
+  settings: z
+    .object({
+      detailed: z.boolean(),
+      individual: z.boolean(),
+      independent: z.boolean(),
+      hideDots: z.boolean(),
+    })
+    .partial()
+    .optional(),
+  profiles: z
+    .record(
+      text,
+      z.object({
+        color: text.regex(/^#[0-9a-f]{6}$/i).optional(),
+        unit: text.optional(),
+        description: text.optional(),
+        custom: z.boolean().optional(),
+      }),
+    )
+    .optional(),
 });
 export type Journal = z.infer<typeof state>;
 export type Experience = z.infer<typeof experience>;
@@ -182,6 +224,7 @@ export async function unlock(email: string, password: string) {
       if (closed) throw Error();
       const headers: Record<string, string> = {
         "X-Journal": "1",
+        "X-Journal-Schema": "3",
         Authorization: "Bearer " + token,
       };
       if (body) headers["Content-Type"] = "application/json";
@@ -274,12 +317,21 @@ const legacy = z.object({
       day: z.iso.date(),
       hour: text,
       amount: text,
+      value: z.number().nonnegative().optional(),
+      unit: text.optional(),
+      estimate: z.boolean().optional(),
+      deviation: z.number().nonnegative().optional(),
+      endTime: when.optional(),
+      delay: z.number().min(0).max(4).optional(),
+      consumer: text.optional(),
       notes: text,
     }),
   ),
 });
 export async function decodeBackup(raw: string, password: string) {
   const parsed = JSON.parse(raw);
+  if (Array.isArray(parsed.experiences))
+    return state.parse(nativeJournal(parsed));
   if (parsed.version === 1) {
     const experiences = legacy
       .parse(parsed)
@@ -310,6 +362,8 @@ export function merge(current: Journal, incoming: Journal) {
   });
   return {
     ...current,
+    profiles: { ...incoming.profiles, ...current.profiles },
+    settings: current.settings ?? incoming.settings,
     experiences: [...current.experiences, ...fresh],
     theme: current.experiences.length ? current.theme : incoming.theme,
     favorites: Array.from(

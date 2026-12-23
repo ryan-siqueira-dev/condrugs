@@ -62,7 +62,23 @@ export function reconcile(
       !base.favorites.includes(name) ||
       (remote.favorites.includes(name) && local.favorites.includes(name)),
   );
+  // Merge independent settings without reverting changes on the other device.
+  function options<T extends object>(
+    b: T | undefined,
+    l: T | undefined,
+    r: T | undefined,
+  ) {
+    if (!l && !r) return undefined;
+    const result = { ...r } as T;
+    if (l)
+      for (const k of Object.keys(l) as (keyof T)[]) {
+        if (!same(b?.[k], l[k]) || !Object.hasOwn(result, k)) result[k] = l[k];
+      }
+    return result;
+  }
   return {
+    profiles: options(base.profiles, local.profiles, remote.profiles),
+    settings: options(base.settings, local.settings, remote.settings),
     experiences: [...copies, ...experiences],
     favorites,
     deleted,

@@ -41,11 +41,30 @@ async function edit(p, note) {
 }
 try {
   assert.equal((await fetch(server.url + "/api/journal")).status, 401);
+  const login = await fetch(server.url + "/api/session", {
+    method: "POST",
+    headers: { "X-Journal": "1", "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(login.status, 204);
+  const headers = {
+    Authorization: "Bearer " + login.headers.get("x-journal-token"),
+    "X-Journal": "1",
+  };
+  for (const method of ["GET", "PUT"]) {
+    assert.equal(
+      (await fetch(server.url + "/api/journal", { method, headers })).status,
+      426,
+    );
+  }
+  console.log("cliente antigo impedido de sobrescrever dados");
   const a = await client(chromium);
   await button(a, "Nova experiência");
+  await a.getByRole("searchbox").fill("Exemplo");
+  await button(a, "Criar “Exemplo”");
+  await button(a, "Continuar");
   await a.getByPlaceholder("Usar a data").fill("Teste de sincronização");
-  await a.getByPlaceholder("Nome", { exact: true }).fill("Exemplo");
-  await button(a, "Salvar experiência");
+  await button(a, "Salvar registro");
   await see(a, "Sincronizado");
   const b = await client(webkit);
   await b.getByText("Teste de sincronização", { exact: true }).first().click();
@@ -72,7 +91,10 @@ try {
   });
   await b.context().setOffline(false);
   await see(b, "Sincronizado");
-  await b.locator("main").getByText("Diário", { exact: true }).click();
+  await b
+    .locator("main")
+    .getByRole("button", { name: "Diário", exact: true })
+    .click();
   await see(b, "Revisar · Teste de sincronização");
   await b
     .getByText("Revisar · Teste de sincronização", { exact: true })
@@ -82,7 +104,10 @@ try {
     await a.locator(".note").innerText(),
   ];
   assert.deepEqual(notes.sort(), ["Edição concorrente", "Edição offline"]);
-  await a.locator("main").getByText("Diário", { exact: true }).click();
+  await a
+    .locator("main")
+    .getByRole("button", { name: "Diário", exact: true })
+    .click();
   await see(a, "Revisar · Teste de sincronização");
   console.log("conflito offline preservado");
   b.once("dialog", (d) => d.accept());
