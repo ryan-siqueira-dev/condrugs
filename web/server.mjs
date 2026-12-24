@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { extname } from "node:path";
 import session, { authorized } from "./api/session.js";
+import { deviceSessions } from "./api/devices.js";
 
 process.umask(0o077);
 const dir = process.env.DATA_DIR || "/data";
@@ -21,6 +22,10 @@ db.exec(
   "CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL, payload TEXT NOT NULL)",
 );
 const read = db.prepare("SELECT revision, payload FROM journal WHERE id=1");
+const devices = deviceSessions(
+  dir,
+  JSON.parse(read.get()?.payload ?? "{}").salt,
+);
 const create = db.prepare("INSERT OR IGNORE INTO journal VALUES (1, ?, ?)");
 const update = db.prepare(
   "UPDATE journal SET revision=?,payload=? WHERE id=1 AND revision=?",
@@ -93,7 +98,7 @@ const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const path = new URL(req.url, "http://localhost").pathname;
     if (path === "/health") return end(backupOK ? 204 : 503);
-    if (path === "/api/session") return await session(req, res);
+    if (path === "/api/session") return await session(req, res, devices);
     if (path === "/api/journal") {
       if (!authorized(req)) return end(401);
       // Older clients strip unknown properties from encrypted records.
@@ -138,6 +143,7 @@ const server = createServer(async (req, res) => {
           ? create.run(next, encoded)
           : update.run(next, encoded, revision);
       if (!result.changes) return end(409);
+      devices.salt = payload.salt;
       if (revision === null) checkBackup();
       return end(200, { revision: next });
     }

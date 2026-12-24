@@ -4,6 +4,7 @@ import {
   useState,
   useEffect,
   useRef,
+  useCallback,
   type FormEvent,
 } from "react";
 import { createRoot } from "react-dom/client";
@@ -28,6 +29,8 @@ import {
   decodeBackup,
   hasLocal,
   merge,
+  resume,
+  SessionExpired,
   unlock,
   type Journal,
   type JournalStore,
@@ -151,7 +154,9 @@ function Preferences({ data, store, lock, commit, status }: Props) {
         </label>
       </section>
       <p>
-        Conta pessoal. O diário é bloqueado após cinco minutos de inatividade.
+        {store.remembered
+          ? "Acesso salvo neste aparelho. O diário abre sem senha, inclusive offline. Bloquear diário remove o acesso salvo deste navegador."
+          : "Sessão temporária. O diário bloqueia após cinco minutos sem uso. Para manter o acesso, entre com a opção de lembrar ativada."}
       </p>
       <h3>Dados</h3>
       <section>
@@ -271,6 +276,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
           report("Sincronizado");
         }
       } catch (err) {
+        if (active && err instanceof SessionExpired) return lock();
         if (active)
           report(
             err instanceof Error &&
@@ -294,7 +300,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
       for (const name of events) window.removeEventListener(name, sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [session, generation]);
+  }, [session, generation, lock]);
   async function commit(next: Journal) {
     if (saving.current) return false;
     saving.current = true;
@@ -322,6 +328,25 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
     };
   }, [data.theme]);
   useEffect(() => {
+    if (session.store.remembered) {
+      const channel = new BroadcastChannel("journal-lock");
+      let active = true;
+      const check = async () => {
+        if (!document.hidden && !(await session.store.isCurrent()) && active)
+          lock();
+      };
+      channel.onmessage = async () => {
+        if (!(await session.store.isCurrent()) && active) lock();
+      };
+      document.addEventListener("visibilitychange", check);
+      window.addEventListener("pageshow", check);
+      return () => {
+        active = false;
+        channel.close();
+        document.removeEventListener("visibilitychange", check);
+        window.removeEventListener("pageshow", check);
+      };
+    }
     let last = Date.now();
     function activity() {
       if (Date.now() - last >= 300000) lock();
@@ -341,7 +366,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
     };
-  }, [lock]);
+  }, [lock, session]);
   useEffect(() => {
     if (!data.settings?.detailed && (tab === 2 || tab === 3)) change(1);
   }, [data.settings?.detailed, tab]);
@@ -422,6 +447,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
 function Login({ enter }: { enter: (s: Session) => void }) {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
+    [remember, setRemember] = useState(true),
     [offline, setOffline] = useState(!navigator.onLine),
     [exists, setExists] = useState(false);
   useEffect(() => {
@@ -448,6 +474,7 @@ function Login({ enter }: { enter: (s: Session) => void }) {
         await unlock(
           String(fields.get("email") || ""),
           String(fields.get("password")),
+          remember && !offline,
         ),
       );
     } catch (e) {
@@ -484,7 +511,26 @@ function Login({ enter }: { enter: (s: Session) => void }) {
               placeholder="Sua senha"
             />
           </label>
+          {!offline && (
+            <label className="remember">
+              Manter conectado neste aparelho
+              <input
+                type="checkbox"
+                checked={remember}
+                disabled={busy}
+                onChange={(e) => setRemember(e.target.checked)}
+                aria-describedby="login-note"
+              />
+            </label>
+          )}
         </section>
+        {!offline && (
+          <small id="login-note">
+            {remember
+              ? "Quem usar este aparelho desbloqueado poderá abrir o diário sem senha, inclusive offline."
+              : "O diário pedirá a senha ao reabrir ou após cinco minutos sem uso."}
+          </small>
+        )}
         <button className="primary" disabled={busy || (offline && !exists)}>
           {busy ? "Desbloqueando…" : offline ? "Desbloquear offline" : "Entrar"}
         </button>
@@ -505,17 +551,47 @@ function Login({ enter }: { enter: (s: Session) => void }) {
 }
 function Root() {
   const [session, set] = useState<Session>();
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    void resume()
+      .then(set)
+      .catch(() => set(undefined))
+      .finally(() => setLoading(false));
+  }, []);
   const {
     needRefresh: [refresh],
     updateServiceWorker,
   } = useRegisterSW();
-  function lock() {
-    session?.store.close();
+  const lock = useCallback(async () => {
+    if (!session) return;
+    setLoading(true);
     set(undefined);
-  }
+    try {
+      await session.store.close();
+      if (session.store.remembered) {
+        const channel = new BroadcastChannel("journal-lock");
+        channel.postMessage("locked");
+        channel.close();
+      }
+    } catch {
+      alert(
+        "Não foi possível remover o acesso salvo. Confira os dados do site neste navegador.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [session]);
   return (
     <>
-      {session ? <App session={session} lock={lock} /> : <Login enter={set} />}
+      {loading ? (
+        <div className="login" role="status" aria-label="Carregando o diário">
+          <img width="92" src="/192.png" alt="Journal" />
+        </div>
+      ) : session ? (
+        <App session={session} lock={lock} />
+      ) : (
+        <Login enter={set} />
+      )}
       {refresh && (
         <button
           className="refresh"

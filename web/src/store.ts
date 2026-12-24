@@ -86,7 +86,24 @@ type Row = Sealed & {
 };
 const db = new Dexie("journal-private");
 db.version(1).stores({ vault: "id" });
+db.version(2).stores({ devices: "id" });
 const vault: Table<Row, string> = db.table("vault");
+type CipherKey = { salt: string; key: CryptoKey };
+type Device = {
+  id: "current";
+  proof: string;
+  key: CryptoKey;
+  remote: CipherKey;
+};
+const devices: Table<Device, string> = db.table("devices");
+
+async function forget(proof: string) {
+  await db.transaction("rw", devices, async () => {
+    if ((await devices.get("current"))?.proof === proof)
+      await devices.delete("current");
+  });
+}
+export class SessionExpired extends Error {}
 const bytes = (value: string) =>
   Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
 function encode(raw: Uint8Array) {
@@ -145,12 +162,37 @@ export interface JournalStore {
   save: (data: Journal) => Promise<void>;
   backup: (data: Journal) => Promise<Sealed>;
   sync: () => Promise<Journal>;
-  close: () => void;
+  remembered: boolean;
+  isCurrent: () => Promise<boolean>;
+  close: () => Promise<void>;
 }
-export async function unlock(email: string, password: string) {
+export function unlock(email: string, password: string, remember = false) {
+  return connect(email, password, remember);
+}
+export async function resume() {
+  const device = await devices.get("current");
+  if (!device) return;
+  try {
+    return await connect("", "", false, device);
+  } catch {
+    await forget(device.proof);
+  }
+}
+async function connect(
+  email: string,
+  password: string,
+  remember: boolean,
+  saved?: Device,
+) {
   const old = await vault.get("owner");
+  if (saved && !old) throw new SessionExpired();
   const salt = old?.salt ?? random(16);
-  const key = await derive(password, salt);
+  const key = saved?.key ?? (await derive(password, salt));
+  let remoteCipher: CipherKey = saved?.remote ?? { key, salt };
+  let device = saved?.proof;
+  let pending = remember
+    ? random(32).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
+    : undefined;
   let data = empty;
   let base = empty;
   let remoteRevision = old?.remoteRevision;
@@ -175,22 +217,46 @@ export async function unlock(email: string, password: string) {
     const response = await fetch("/api/session", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Journal": "1" },
-      body: JSON.stringify({ email, password }),
-      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify(
+        device ? { device } : { email, password, device: pending },
+      ),
+      signal: AbortSignal.timeout(device ? 3000 : 8000),
     });
     if (response.status === 429)
       throw Error("Aguarde um minuto para tentar novamente.");
+    if (response.status === 401 && device) throw new SessionExpired();
     if (response.status === 401) throw Error("E-mail ou senha incorretos.");
     if (response.status !== 204) throw Error("Serviço de acesso indisponível.");
+    if (closed) throw Error();
     token = response.headers.get("X-Journal-Token") ?? "";
+    if (!token) throw Error("Sessão indisponível.");
+    const serverSalt = response.headers.get("X-Journal-Salt");
+    if (serverSalt && serverSalt !== remoteCipher.salt) {
+      if (device) throw new SessionExpired();
+      remoteCipher = {
+        salt: serverSalt,
+        key: serverSalt === salt ? key : await derive(password, serverSalt),
+      };
+    }
+    if (
+      pending &&
+      serverSalt &&
+      response.headers.get("X-Journal-Remembered") === "1"
+    ) {
+      device = pending;
+      password = "";
+    }
   }
   try {
-    await login();
+    if (navigator.onLine || !old) await login();
   } catch (err) {
-    if (!(err instanceof TypeError || err instanceof DOMException)) throw err;
+    if (err instanceof SessionExpired) throw err;
+    if (!saved && !(err instanceof TypeError || err instanceof DOMException))
+      throw err;
     if (!old)
       throw Error("Conecte o Tailscale e ligue o PC para o primeiro acesso.");
   }
+  pending = undefined;
   let cachedBase = old?.base;
   async function persist(next: Journal, ack?: string) {
     const expected = revision;
@@ -244,14 +310,23 @@ export async function unlock(email: string, password: string) {
   const store: JournalStore = {
     backup: (next) => seal(next, key, salt),
     save: (next) => persist(state.parse(next)),
-    close() {
+    remembered: !!device,
+    isCurrent: async () =>
+      !device || (await devices.get("current"))?.proof === device,
+    async close() {
       closed = true;
-      if (token)
+      if (token || device) {
+        const headers: Record<string, string> = { "X-Journal": "1" };
+        if (token) headers.Authorization = "Bearer " + token;
+        if (device) headers["X-Journal-Device"] = device;
         void fetch("/api/session", {
           method: "DELETE",
-          headers: { "X-Journal": "1", Authorization: "Bearer " + token },
+          headers,
+          keepalive: true,
         }).catch(() => {});
+      }
       token = "";
+      if (device) await forget(device);
     },
     async sync() {
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -266,10 +341,15 @@ export async function unlock(email: string, password: string) {
           const row = await response.json();
           version = z.string().uuid().parse(row.revision);
           const payload = envelope.parse(row.payload);
-          remote = await open(
-            payload,
-            payload.salt === salt ? key : await derive(password, payload.salt),
-          );
+          // An old client or a restored snapshot may have used a different
+          // salt. Ask for the password again rather than overwriting it.
+          let readerKey = remoteCipher.key;
+          if (payload.salt !== remoteCipher.salt) {
+            if (payload.salt === salt) readerKey = key;
+            else if (password) readerKey = await derive(password, payload.salt);
+            else throw new SessionExpired();
+          }
+          remote = await open(payload, readerKey);
         } else if (response.status !== 304) throw Error();
         if (
           revision !== expected ||
@@ -279,7 +359,7 @@ export async function unlock(email: string, password: string) {
           throw Error();
         const next = state.parse(reconcile(base, data, remote));
         if (!same(next, remote)) {
-          const payload = await seal(next, key, salt);
+          const payload = await seal(next, remoteCipher.key, remoteCipher.salt);
           if (revision !== expected || closed) throw Error();
           const result = await request(
             JSON.stringify({ revision: version ?? null, payload }),
@@ -305,6 +385,22 @@ export async function unlock(email: string, password: string) {
     },
   };
   if (!old) await persist(data);
+  if (device && !saved) {
+    try {
+      await devices.put({
+        id: "current",
+        proof: device,
+        key,
+        remote: remoteCipher,
+      });
+    } catch {
+      await store.close();
+      throw Error(
+        "Não foi possível lembrar o acesso. Desative a opção para entrar só desta vez.",
+      );
+    }
+  }
+  if (saved && !(await store.isCurrent())) throw new SessionExpired();
   return { data, store };
 }
 export const hasLocal = () => vault.get("owner").then(Boolean);

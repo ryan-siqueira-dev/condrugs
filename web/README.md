@@ -4,11 +4,19 @@ Adaptação pessoal independente do [PsychonautWiki Journal para iOS](https://gi
 
 ## Uso no PC e no iPhone
 
-Conecte o Tailscale e abra o endereço privado do Journal indicado por `tailscale serve status` nos dois aparelhos. No Safari do iPhone, use Compartilhar → Adicionar à Tela de Início → Abrir como App da Web. Abra pelo ícone e faça o primeiro login com o PC ligado. Aguarde “Sincronizado”. A sessão bloqueia após cinco minutos sem atividade. Salve antes de sair.
+Conecte o Tailscale e abra o endereço privado do Journal indicado por `tailscale serve status` nos dois aparelhos. No Safari do iPhone, use Compartilhar → Adicionar à Tela de Início → Abrir como App da Web. Abra pelo ícone e faça o primeiro login com o PC ligado. Aguarde “Sincronizado”. Salve antes de sair.
 
 O PC também aceita http://127.0.0.1:4188. Cada origem e cada perfil de navegador mantêm seu próprio cache. Prefira o endereço HTTPS nos dois aparelhos. Se o PC estiver desligado ou inacessível, abra um app já usado com conexão. Alterações salvas permanecem no aparelho até a próxima sincronização com o diário desbloqueado. O navegador pode remover o armazenamento local.
 
 Se aparecer **Atualização disponível**, salve os formulários, toque em **Atualizar** e desbloqueie o diário novamente nos dois aparelhos. O servidor exige o cabeçalho `X-Journal-Schema: 3` nas leituras e gravações do diário. Versões antigas recebem HTTP 426 para impedir que apaguem os novos campos. O formato do envelope criptografado continua na versão 2.
+
+### Manter o acesso
+
+**Manter conectado neste aparelho** vem marcado na tela de login. Entre uma vez com conexão em cada navegador ou app instalado e aguarde **Sincronizado**. O diário reabre sem senha, inclusive offline, e o bloqueio de cinco minutos fica desativado. Quem tiver acesso ao seu aparelho desbloqueado poderá ler o diário. Em um aparelho compartilhado, desmarque a opção antes de entrar.
+
+- **Ajustes → Bloquear diário** remove as chaves salvas nesse perfil e fecha as outras abas que usam esse acesso. No PC, **Bloquear** faz o mesmo. As entradas cifradas e as alterações pendentes ficam no aparelho. O bloqueio também funciona offline.
+- A autorização do servidor é renovada durante o uso. Após 180 dias sem renovação, ao apagar os dados do site ou ao perder o cookie, será preciso entrar novamente com conexão. Uma cópia já desbloqueada offline continua acessível até o bloqueio local ou a próxima verificação no servidor.
+- Uma sessão temporária volta a pedir a senha ao fechar e reabrir ou após cinco minutos sem uso. O primeiro desbloqueio manual sem conexão também cria uma sessão temporária.
 
 ## Diário
 
@@ -51,7 +59,11 @@ O acesso remoto usa Tailscale Serve no host. Confira com `tailscale serve status
 
 ## Dados e sincronização
 
-O navegador envia as credenciais ao servidor local ao entrar e renovar a sessão. O servidor confere o hash scrypt, emite um token de cinco minutos e recebe o diário cifrado em /api/journal. O navegador usa PBKDF2 e AES-GCM e mantém uma cópia local e a última versão compartilhada no IndexedDB. O SQLite guarda a versão e o conteúdo cifrado. O limite de envio é 32 MiB incluindo o envelope.
+O servidor local confere a senha com scrypt, emite um token de cinco minutos e recebe o diário cifrado em `/api/journal`. O navegador usa PBKDF2 e AES-GCM e mantém uma cópia local e a última versão compartilhada no IndexedDB. O SQLite guarda a versão e o conteúdo cifrado. O limite de envio é 32 MiB incluindo o envelope.
+
+Com acesso salvo, o navegador guarda no IndexedDB as chaves AES não exportáveis do diário e um valor aleatório específico da origem. A renovação exige esse valor e um cookie HttpOnly restrito a `/api/session` com SameSite Strict e Secure no endereço HTTPS. A senha não é gravada pelo app nem reenviada na renovação desse acesso. As chaves locais permitem abrir o diário offline e não protegem contra quem já controla o perfil do navegador.
+
+O volume mantém as autorizações do servidor em `devices.sqlite`, separado de `journal.sqlite`. Cada autorização contém um resumo autenticado e a validade. As autorizações ficam fora dos backups do diário. Ao bloquear sem conexão, o app exclui o acesso local imediatamente. A autorização remota isolada não basta para reabrir o diário.
 
 A sincronização roda ao desbloquear, salvar, recuperar a conexão, voltar ao app e a cada dez segundos enquanto visível. Com um formulário aberto, fecha-se o formulário antes de aplicar atualizações externas. Uma gravação com versão desatualizada exige nova leitura. Alterações independentes são combinadas. Conflitos entre edições da mesma experiência, inclusive edição contra exclusão, preservam uma cópia com “Revisar” no título. Compare, edite e remova as cópias dispensáveis.
 
@@ -74,6 +86,7 @@ npm run build
 npm run test:domain
 npm test
 npm run test:sync
+npm run test:remember
 npm run test:layout
 ```
 

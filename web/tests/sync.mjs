@@ -70,8 +70,11 @@ try {
   await b.getByText("Teste de sincronização", { exact: true }).first().click();
   await edit(b, "Enviado pelo celular");
   await see(b, "Sincronizado");
+  await a.reload();
+  await see(a, "Sincronizado");
+  await a.getByText("Teste de sincronização", { exact: true }).first().click();
   await see(a, "Enviado pelo celular");
-  console.log("PC → WebKit → PC ok");
+  console.log("PC → WebKit → PC após reabertura sem senha ok");
   // Reject API calls in the page too. WebKit may still reach localhost in offline mode.
   await b.evaluate(() => {
     window.originalFetch = window.fetch;

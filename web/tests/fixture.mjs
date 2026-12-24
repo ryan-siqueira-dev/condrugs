@@ -14,16 +14,17 @@ export function fixture() {
     p: 1,
     maxmem: 256 * 1024 * 1024,
   }).toString("hex");
-  async function start() {
+  const secret = randomBytes(32).toString("hex");
+  async function start(portNumber = "0") {
     const child = fork("server.mjs", [], {
       env: {
         ...process.env,
-        PORT: "0",
+        PORT: portNumber,
         HOST: "127.0.0.1",
         DATA_DIR: dir,
         JOURNAL_EMAIL: email,
         JOURNAL_HASH: "test:" + hash,
-        JOURNAL_SECRET: randomBytes(32).toString("hex"),
+        JOURNAL_SECRET: secret,
       },
     });
     const [port] = await once(child, "message");
