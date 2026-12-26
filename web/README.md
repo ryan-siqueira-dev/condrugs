@@ -12,11 +12,12 @@ Se aparecer **Atualização disponível**, salve os formulários, toque em **Atu
 
 ### Manter o acesso
 
-**Manter conectado neste aparelho** vem marcado na tela de login. Entre uma vez com conexão em cada navegador ou app instalado e aguarde **Sincronizado**. O diário reabre sem senha, inclusive offline, e o bloqueio de cinco minutos fica desativado. Quem tiver acesso ao seu aparelho desbloqueado poderá ler o diário. Em um aparelho compartilhado, desmarque a opção antes de entrar.
+**Manter conectado neste aparelho** vem marcado na tela de login. Entre uma vez no navegador do PC e outra pelo ícone do app no iPhone. Aguarde **Sincronizado** e confirme em **Ajustes** que aparece **Acesso salvo neste aparelho**. O diário reabre sem senha, inclusive offline, e o bloqueio de cinco minutos fica desativado. Quem tiver acesso ao seu aparelho desbloqueado poderá ler o diário. Em um aparelho compartilhado, desmarque a opção antes de entrar.
 
 - **Ajustes → Bloquear diário** remove as chaves salvas nesse perfil e fecha as outras abas que usam esse acesso. No PC, **Bloquear** faz o mesmo. As entradas cifradas e as alterações pendentes ficam no aparelho. O bloqueio também funciona offline.
 - A autorização do servidor é renovada durante o uso. Após 180 dias sem renovação, ao apagar os dados do site ou ao perder o cookie, será preciso entrar novamente com conexão. Uma cópia já desbloqueada offline continua acessível até o bloqueio local ou a próxima verificação no servidor.
-- Uma sessão temporária volta a pedir a senha ao fechar e reabrir ou após cinco minutos sem uso. O primeiro desbloqueio manual sem conexão também cria uma sessão temporária.
+- Se o diário já estiver neste aparelho, você pode desbloqueá-lo mesmo sem conexão com o PC. Com a opção marcada, deixe o diário aberto até sincronizar. O app salva o acesso assim que o servidor confirma o login. Fechar ou bloquear antes disso cancela a tentativa.
+- Enquanto o acesso estiver pendente ou se você desmarcar a opção, o diário pedirá a senha ao reabrir ou após cinco minutos sem uso.
 
 ## Diário
 
