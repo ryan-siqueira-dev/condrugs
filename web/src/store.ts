@@ -162,7 +162,8 @@ export interface JournalStore {
   save: (data: Journal) => Promise<void>;
   backup: (data: Journal) => Promise<Sealed>;
   sync: () => Promise<Journal>;
-  remembered: boolean;
+  readonly remembered: boolean;
+  readonly awaitingLogin: boolean;
   isCurrent: () => Promise<boolean>;
   close: () => Promise<void>;
 }
@@ -190,7 +191,7 @@ async function connect(
   const key = saved?.key ?? (await derive(password, salt));
   let remoteCipher: CipherKey = saved?.remote ?? { key, salt };
   let device = saved?.proof;
-  let pending = remember
+  const pending = remember
     ? random(32).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
     : undefined;
   let data = empty;
@@ -238,25 +239,34 @@ async function connect(
         key: serverSalt === salt ? key : await derive(password, serverSalt),
       };
     }
+    if (closed) throw Error();
+    if (!old && revision === 0) await persist(data);
+    // Keep the opt-in across network failures. The first successful login
+    // may happen during sync, after the local journal is already open.
     if (
+      !device &&
       pending &&
       serverSalt &&
       response.headers.get("X-Journal-Remembered") === "1"
     ) {
       device = pending;
       password = "";
+      try {
+        await devices.put({
+          id: "current",
+          proof: device,
+          key,
+          remote: remoteCipher,
+        });
+      } catch {
+        await store.close();
+        throw new SessionExpired(
+          "Não foi possível lembrar o acesso. Desative a opção para entrar só desta vez.",
+        );
+      }
+      void navigator.storage?.persist?.().catch(() => {});
     }
   }
-  try {
-    if (navigator.onLine || !old) await login();
-  } catch (err) {
-    if (err instanceof SessionExpired) throw err;
-    if (!saved && !(err instanceof TypeError || err instanceof DOMException))
-      throw err;
-    if (!old)
-      throw Error("Conecte o Tailscale e ligue o PC para o primeiro acesso.");
-  }
-  pending = undefined;
   let cachedBase = old?.base;
   async function persist(next: Journal, ack?: string) {
     const expected = revision;
@@ -310,11 +320,17 @@ async function connect(
   const store: JournalStore = {
     backup: (next) => seal(next, key, salt),
     save: (next) => persist(state.parse(next)),
-    remembered: !!device,
+    get remembered() {
+      return !!device;
+    },
+    get awaitingLogin() {
+      return !!pending && !device && !token;
+    },
     isCurrent: async () =>
       !device || (await devices.get("current"))?.proof === device,
     async close() {
       closed = true;
+      password = "";
       if (token || device) {
         const headers: Record<string, string> = { "X-Journal": "1" };
         if (token) headers.Authorization = "Bearer " + token;
@@ -384,21 +400,14 @@ async function connect(
       throw Error();
     },
   };
-  if (!old) await persist(data);
-  if (device && !saved) {
-    try {
-      await devices.put({
-        id: "current",
-        proof: device,
-        key,
-        remote: remoteCipher,
-      });
-    } catch {
-      await store.close();
-      throw Error(
-        "Não foi possível lembrar o acesso. Desative a opção para entrar só desta vez.",
-      );
-    }
+  try {
+    if (navigator.onLine || !old) await login();
+  } catch (err) {
+    if (err instanceof SessionExpired) throw err;
+    if (!saved && !(err instanceof TypeError || err instanceof DOMException))
+      throw err;
+    if (!old)
+      throw Error("Conecte o Tailscale e ligue o PC para o primeiro acesso.");
   }
   if (saved && !(await store.isCurrent())) throw new SessionExpired();
   return { data, store };

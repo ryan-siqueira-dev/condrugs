@@ -156,7 +156,9 @@ function Preferences({ data, store, lock, commit, status }: Props) {
       <p>
         {store.remembered
           ? "Acesso salvo neste aparelho. O diário abre sem senha, inclusive offline. Bloquear diário remove o acesso salvo deste navegador."
-          : "Sessão temporária. O diário bloqueia após cinco minutos sem uso. Para manter o acesso, entre com a opção de lembrar ativada."}
+          : store.awaitingLogin
+            ? "Para salvar o acesso, ligue o PC e conecte o Tailscale. Até lá, o diário bloqueia após cinco minutos sem uso."
+            : "Sessão temporária. O diário bloqueia após cinco minutos sem uso. Para manter o acesso, entre com a opção de lembrar ativada."}
       </p>
       <h3>Dados</h3>
       <section>
@@ -253,6 +255,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
   const [status, report] = useState("Conectando…");
   const [generation, refresh] = useState(0);
   const running = useRef(false);
+  const [remembered, setRemembered] = useState(session.store.remembered);
   useEffect(() => {
     let active = true;
     async function sync() {
@@ -285,6 +288,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
               : "Sem sincronizar · salvo neste aparelho",
           );
       } finally {
+        if (active) setRemembered(session.store.remembered);
         running.current = false;
       }
     }
@@ -328,7 +332,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
     };
   }, [data.theme]);
   useEffect(() => {
-    if (session.store.remembered) {
+    if (remembered) {
       const channel = new BroadcastChannel("journal-lock");
       let active = true;
       const check = async () => {
@@ -366,7 +370,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
     };
-  }, [lock, session]);
+  }, [lock, session, remembered]);
   useEffect(() => {
     if (!data.settings?.detailed && (tab === 2 || tab === 3)) change(1);
   }, [data.settings?.detailed, tab]);
@@ -419,6 +423,11 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
         <small className="sync-status" aria-live="polite">
           {status}
         </small>
+        {session.store.awaitingLogin && (
+          <p role="status">
+            Mantenha o diário aberto até sincronizar para salvar o login.
+          </p>
+        )}
         {data.experiences.some((e) => e.title.startsWith("Revisar · ")) && (
           <p>
             Há versões diferentes da mesma experiência. Confira as cópias
@@ -474,7 +483,7 @@ function Login({ enter }: { enter: (s: Session) => void }) {
         await unlock(
           String(fields.get("email") || ""),
           String(fields.get("password")),
-          remember && !offline,
+          remember,
         ),
       );
     } catch (e) {
@@ -511,7 +520,7 @@ function Login({ enter }: { enter: (s: Session) => void }) {
               placeholder="Sua senha"
             />
           </label>
-          {!offline && (
+          {(!offline || exists) && (
             <label className="remember">
               Manter conectado neste aparelho
               <input
@@ -524,10 +533,10 @@ function Login({ enter }: { enter: (s: Session) => void }) {
             </label>
           )}
         </section>
-        {!offline && (
+        {(!offline || exists) && (
           <small id="login-note">
             {remember
-              ? "Quem usar este aparelho desbloqueado poderá abrir o diário sem senha, inclusive offline."
+              ? "Após sincronizar, quem usar este aparelho desbloqueado poderá abrir o diário sem senha, inclusive offline."
               : "O diário pedirá a senha ao reabrir ou após cinco minutos sem uso."}
           </small>
         )}

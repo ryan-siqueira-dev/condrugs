@@ -7,29 +7,31 @@ for (const engine of [chromium, webkit]) {
   const mobile = engine === webkit;
   const { dir, email, password, start } = fixture();
   let server = await start();
-  const browser = await engine.launch({
-    executablePath: mobile ? process.env.WEBKIT_PATH : process.env.CHROME_PATH,
-  });
-  const context = await browser.newContext({
-    viewport: mobile
-      ? { width: 375, height: 812 }
-      : { width: 1280, height: 800 },
-    isMobile: mobile,
-    hasTouch: mobile,
-  });
-  context.setDefaultTimeout(10000);
   const errors = [];
   let logins = 0;
   let refreshes = 0;
   let device;
-  context.on("request", (r) => {
-    if (r.url() !== server.url + "/api/session" || r.method() !== "POST")
-      return;
-    const body = r.postDataJSON();
-    if (body.password) logins++;
-    else if (body.device) refreshes++;
-    device = body.device;
-  });
+  async function launch() {
+    const context = await engine.launchPersistentContext(dir + "/profile", {
+      executablePath: mobile ? process.env.WEBKIT_PATH : process.env.CHROME_PATH,
+      viewport: mobile
+        ? { width: 375, height: 812 }
+        : { width: 1280, height: 800 },
+      isMobile: mobile,
+      hasTouch: mobile,
+    });
+    context.setDefaultTimeout(10000);
+    context.on("request", (r) => {
+      if (r.url() !== server.url + "/api/session" || r.method() !== "POST")
+        return;
+      const body = r.postDataJSON();
+      if (body.password) logins++;
+      else if (body.device) refreshes++;
+      device = body.device;
+    });
+    return context;
+  }
+  let context;
   const open = async () => {
     const page = await context.newPage();
     page.on("pageerror", (err) => errors.push(err.message));
@@ -41,7 +43,7 @@ for (const engine of [chromium, webkit]) {
     expect(p.locator(".sync-status")).toHaveText("Sincronizado", {
       timeout: 12000,
     });
-  const login = async (page, remember) => {
+  const submit = async (page, remember) => {
     const choice = page.getByRole("checkbox", {
       name: "Manter conectado neste aparelho",
     });
@@ -50,9 +52,13 @@ for (const engine of [chromium, webkit]) {
     await page.locator("[name=email]").fill(email);
     await page.locator("[name=password]").fill(password);
     await button(page, "Entrar").click();
+  };
+  const login = async (page, remember) => {
+    await submit(page, remember);
     await synced(page);
   };
   try {
+    context = await launch();
     let page = await open();
     await login(page, true);
     await page.evaluate(async () => {
@@ -172,8 +178,41 @@ for (const engine of [chromium, webkit]) {
     await expect(button(page, "Desbloquear offline")).toBeVisible();
     await page.reload();
     await expect(button(page, "Desbloquear offline")).toBeVisible();
+    const keepOffline = page.getByRole("checkbox", {
+      name: "Manter conectado neste aparelho",
+    });
+    await expect(keepOffline).toBeChecked();
+    await page.locator("[name=password]").fill(password);
+    await button(page, "Desbloquear offline").click();
+    await expect(page.getByText("Diário lembrado")).toBeVisible();
+    await expect(page.getByText(/aberto até sincronizar/)).toBeVisible();
     await context.setOffline(false);
-    await login(page, true);
+    await synced(page);
+    await button(page, "Ajustes").click();
+    await expect(page.getByText(/Acesso salvo neste aparelho/)).toBeVisible();
+    await page.reload();
+    await synced(page);
+    await button(page, "Ajustes").click();
+    await button(page, "Bloquear diário").click();
+    await expect(button(page, "Entrar")).toBeVisible();
+
+    // The browser is online but the PC is unreachable during sign-in.
+    await server.stop();
+    await submit(page, true);
+    await expect(page.locator(".sync-status")).toContainText("Sem sincronizar");
+    server = await start(port);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await synced(page);
+    await expect(page.getByText(/aberto até sincronizar/)).toHaveCount(0);
+    const afterReconnect = logins;
+    await page.clock.fastForward(301000);
+    await expect(page.getByText("Diário lembrado")).toBeVisible();
+    await context.close();
+    context = await launch();
+    page = await open();
+    await expect(page.getByText("Diário lembrado")).toBeVisible();
+    await synced(page);
+    assert.equal(logins, afterReconnect);
     await context.clearCookies();
     await page.reload();
     await expect(button(page, "Entrar")).toBeVisible({ timeout: 12000 });
@@ -182,10 +221,10 @@ for (const engine of [chromium, webkit]) {
     assert.deepEqual(errors, []);
     console.log(
       engine.name(),
-      "sessão persistente, reabertura offline, bloqueio em abas, revogação e sessão temporária ok",
+      "reinício do navegador, reconexão, reabertura offline, bloqueio em abas, revogação e sessão temporária ok",
     );
   } finally {
-    await browser.close();
+    await context?.close();
     await server.stop();
     rmSync(dir, { recursive: true, force: true });
   }

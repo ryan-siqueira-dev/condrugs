@@ -163,6 +163,9 @@ for (const engine of [chromium, webkit]) {
     await page.goto(url);
     assert.equal(new URL(page.url()).origin, url);
     await see("Desbloquear offline");
+    await page
+      .getByRole("checkbox", { name: "Manter conectado neste aparelho" })
+      .uncheck();
     await fill("password", password);
     await tap("Desbloquear offline");
     await see("Experiência teste");
