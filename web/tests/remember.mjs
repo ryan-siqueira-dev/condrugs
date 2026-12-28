@@ -13,7 +13,9 @@ for (const engine of [chromium, webkit]) {
   let device;
   async function launch() {
     const context = await engine.launchPersistentContext(dir + "/profile", {
-      executablePath: mobile ? process.env.WEBKIT_PATH : process.env.CHROME_PATH,
+      executablePath: mobile
+        ? process.env.WEBKIT_PATH
+        : process.env.CHROME_PATH,
       viewport: mobile
         ? { width: 375, height: 812 }
         : { width: 1280, height: 800 },
@@ -105,8 +107,12 @@ for (const engine of [chromium, webkit]) {
     await page.getByRole("searchbox").fill("Exemplo local");
     await button(page, "Criar “Exemplo local”").click();
     await button(page, "Continuar").click();
+    await button(page, "Próximo").click();
     await page.getByPlaceholder("Usar a data").fill("Diário lembrado");
     await button(page, "Salvar registro").click();
+    await expect(page.locator(".intake .amount")).toHaveText(
+      "Dose desconhecida",
+    );
     await synced(page);
     await page.clock.install();
     await page.clock.fastForward(301000);

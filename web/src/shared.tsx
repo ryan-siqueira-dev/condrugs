@@ -39,26 +39,32 @@ export function SearchBox({
 export function Sheet({
   title,
   close,
+  toolbar,
   children,
 }: {
   title: string;
   close: () => void;
+  toolbar?: ReactNode;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
+    // React's autoFocus runs before the dialog is visible on initial mount.
+    dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
     return () => dialog.close();
   }, []);
   return (
     <dialog aria-label={title} ref={ref} onCancel={close}>
-      <header>
-        <button aria-label="Fechar" onClick={close}>
-          <X />
-        </button>
-        <b>{title}</b>
-      </header>
+      {toolbar ?? (
+        <header>
+          <button aria-label="Fechar" onClick={close}>
+            <X />
+          </button>
+          <b>{title}</b>
+        </header>
+      )}
       {children}
     </dialog>
   );

@@ -1,4 +1,4 @@
-import { chromium, webkit } from "@playwright/test";
+import { chromium, webkit, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture.mjs";
@@ -70,9 +70,45 @@ for (const engine of [chromium, webkit]) {
       await tap(first ? "Nova experiência" : "Adicionar registro");
       await page.getByRole("searchbox").fill("Cafeína");
       await tap("Cafeína");
-      await page.getByLabel("Via", { exact: true }).selectOption("oral");
-      await page.getByLabel("Quantidade", { exact: true }).fill("10");
+      const dialog = page.getByRole("dialog");
+      const route = dialog.getByLabel("Via", { exact: true });
+      const quantity = dialog.getByLabel("Quantidade", { exact: true });
+      const status = dialog.getByRole("status");
+      await route.selectOption("oral");
       await tap("Continuar");
+      if (first) {
+        await expect(
+          dialog.getByRole("heading", { name: "Dose", exact: true }),
+        ).toBeVisible();
+        await expect(quantity).toHaveValue("");
+        for (const label of ["Limiar", "Leve", "Comum", "Forte", "Pesada"])
+          await expect(dialog.getByText(label, { exact: true })).toBeVisible();
+        await expect(quantity).toBeFocused();
+        await quantity.fill("1,2,3");
+        await tap("Próximo");
+        await expect(dialog.getByRole("alert")).toBeVisible();
+        await quantity.fill("49,5");
+        await expect(status).toContainText(/leve/i);
+        const unit = dialog.getByLabel("Unidade", { exact: true });
+        await unit.fill("porção");
+        await expect(status).toContainText("apenas em mg");
+        await expect(dialog.getByText("Leve", { exact: true })).toHaveCount(0);
+        await unit.fill("mg");
+        await quantity.fill("50");
+        await expect(status).toContainText(/comum.*50.*150.*mg/i);
+        await tap("Voltar");
+        await route.selectOption("insufflated");
+        await tap("Continuar");
+        await expect(quantity).toHaveValue("50");
+        await expect(status).toContainText(/forte.*40.*80.*mg/i);
+        await tap("Voltar");
+        await route.selectOption("oral");
+        await tap("Continuar");
+        await expect(status).toContainText(/comum/i);
+      }
+      await quantity.fill("10");
+      await expect(status).toContainText(/leve/i);
+      await tap("Próximo");
       if (first)
         await page.getByPlaceholder("Usar a data").fill("Experiência teste");
       await page.getByLabel("Início", { exact: true }).fill(time);
@@ -179,6 +215,13 @@ for (const engine of [chromium, webkit]) {
       .locator("main section")
       .filter({ hasText: "Local fictício" })
       .waitFor();
+    await see("20 mg");
+    await page.locator(".intake").first().click();
+    const dose = page.getByRole("dialog");
+    await expect(dose.getByRole("status")).toContainText(/leve/i);
+    await dose.getByLabel("Quantidade", { exact: true }).fill("50");
+    await expect(dose.getByRole("status")).toContainText(/comum/i);
+    await tap("Cancelar");
     await see("20 mg");
     await tap("Editar");
     await page.getByPlaceholder("Notas da experiência").fill("Editado");

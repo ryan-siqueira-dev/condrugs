@@ -1,0 +1,168 @@
+dialog .dose-toolbar {
+  height: 76px;
+  justify-content: start;
+}
+dialog .dose-toolbar button {
+  position: static;
+  width: auto;
+  padding: 0 16px;
+  justify-content: center;
+  color: var(--text);
+  background: linear-gradient(var(--glass), transparent);
+  border-radius: 24px;
+  border: 1px solid var(--border);
+  box-shadow:
+    0 3px 10px #00000006,
+    inset 0 1px 2px var(--panel);
+  letter-spacing: -0.4px;
+}
+dialog .dose-toolbar button:first-child {
+  width: 44px;
+  padding: 0;
+}
+dialog .dose-toolbar button:last-child {
+  margin-left: auto;
+  color: var(--blue);
+  font-weight: 600;
+  background: var(--panel);
+  border: 4px solid var(--glass);
+  outline: 1px solid var(--border);
+}
+dialog .dose-toolbar button:focus-visible {
+  outline: 2px solid var(--blue);
+}
+#entry-dose h1 {
+  font-size: 34px;
+}
+#entry-dose h3 {
+  margin: 18px 20px 9px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.dose-card {
+  --threshold: light-dark(#0071c7, #54b6ff);
+  --light: light-dark(#158147, #53da82);
+  --common: light-dark(#a37300, #ffd237);
+  --strong: light-dark(#c05500, #ffa23e);
+  --heavy: light-dark(#d0293d, #ff6875);
+  border-radius: 25px;
+  padding: 14px clamp(12px, 5vw, 20px) 8px;
+  margin: 0;
+}
+.dose-card [data-level="0"] {
+  --tone: var(--threshold);
+  --edge: var(--light);
+}
+.dose-card [data-level="1"] {
+  --tone: var(--light);
+}
+.dose-card [data-level="2"] {
+  --tone: var(--common);
+  --edge: var(--light);
+}
+.dose-card [data-level="3"] {
+  --tone: var(--strong);
+  --edge: var(--common);
+}
+.dose-card [data-level="4"] {
+  --tone: var(--heavy);
+  --edge: var(--strong);
+}
+.dose-card [data-level] {
+  color: var(--tone);
+}
+.dose-scale {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: clamp(14px, 4.36vw, 17px);
+  letter-spacing: -0.35px;
+  gap: 4px;
+}
+.dose-scale [role="listitem"] {
+  display: flex;
+  align-items: start;
+  justify-content: space-around;
+  flex: auto;
+  gap: 3px;
+  text-align: center;
+}
+.dose-limit {
+  background: linear-gradient(95deg, var(--edge), var(--tone));
+  background-clip: text;
+  color: transparent;
+}
+[data-level="0"] .dose-limit {
+  background-image: linear-gradient(95deg, var(--tone), var(--edge));
+}
+.dose-scale small {
+  color: inherit;
+  font-size: clamp(11px, 3.05vw, 12px);
+  font-stretch: condensed;
+}
+.dose-scale-unit {
+  text-align: right;
+  margin-left: auto;
+}
+.dose-partial {
+  font-size: 14px;
+}
+.dose-card output {
+  display: block;
+  min-height: 2em;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.dose-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.dose-fields input:not([hidden]) {
+  height: 44px;
+  font-size: clamp(23px, 6.9vw, 27px);
+  flex: auto;
+  letter-spacing: -0.5px;
+  caret-color: var(--blue);
+}
+.dose-fields input:first-child {
+  text-align: left;
+}
+.dose-fields input:last-child {
+  flex: 0 0 43%;
+  width: 43%;
+  padding-right: 2px;
+}
+.dose-fields.long-unit {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.dose-fields.long-unit input:last-child {
+  flex: none;
+  width: 100%;
+  font-size: 17px;
+}
+.dose-fields input[list]::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+.dose-fields input[placeholder]::placeholder {
+  color: light-dark(#aaaab1, #8e8e94);
+}
+.dose-fields input:focus-visible {
+  box-shadow: 0 1px var(--border);
+}
+.dose-card label {
+  min-height: 44px;
+  padding: 0;
+  font-size: 17px;
+  border-radius: 8px;
+}
+.dose-note {
+  margin: 8px 20px;
+  font-size: 13px;
+}

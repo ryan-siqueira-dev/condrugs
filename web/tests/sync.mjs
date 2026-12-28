@@ -63,11 +63,17 @@ try {
   await a.getByRole("searchbox").fill("Exemplo");
   await button(a, "Criar “Exemplo”");
   await button(a, "Continuar");
+  await a.getByLabel("Quantidade", { exact: true }).fill("2,5");
+  await a.getByLabel("Unidade", { exact: true }).fill("porções");
+  await a.getByRole("checkbox", { name: /estimativa/i }).check();
+  await a.getByLabel(/Margem/).fill("0,5");
+  await button(a, "Próximo");
   await a.getByPlaceholder("Usar a data").fill("Teste de sincronização");
   await button(a, "Salvar registro");
   await see(a, "Sincronizado");
   const b = await client(webkit);
   await b.getByText("Teste de sincronização", { exact: true }).first().click();
+  await see(b, "2,5 ± 0,5 porções");
   await edit(b, "Enviado pelo celular");
   await see(b, "Sincronizado");
   await a.reload();
