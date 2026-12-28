@@ -136,6 +136,33 @@ export function describe(a: Amount) {
     a.unit
   );
 }
+type DoseRange = {
+  level: 0 | 1 | 2 | 3 | 4;
+  label: string;
+  min?: number;
+  max?: number;
+};
+export function doseRanges(scale?: Scale): DoseRange[] {
+  if (!scale?.units.trim()) return [];
+  const { lightMin: l, commonMin: c, strongMin: s, heavyMin: h } = scale;
+  let previous = 0;
+  for (const limit of [l, c, s, h]) {
+    if (limit == null) continue;
+    if (!Number.isFinite(limit) || limit <= previous) return [];
+    previous = limit;
+  }
+
+  const ranges: DoseRange[] = [];
+  if (l != null) ranges.push({ level: 0, label: "Limiar", max: l });
+  if (l != null && c != null)
+    ranges.push({ level: 1, label: "Leve", min: l, max: c });
+  if (c != null && s != null)
+    ranges.push({ level: 2, label: "Comum", min: c, max: s });
+  if (s != null && h != null)
+    ranges.push({ level: 3, label: "Forte", min: s, max: h });
+  if (h != null) ranges.push({ level: 4, label: "Pesada", min: h });
+  return ranges;
+}
 export function classification(a: Amount, scale?: Scale) {
   if (!scale || scale.units !== a.unit || a.value == null) return;
   const { lightMin: l, commonMin: c, strongMin: s, heavyMin: h } = scale;

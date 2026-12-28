@@ -8,6 +8,8 @@ import {
   interactions,
   closest,
   canonical,
+  classification,
+  doseRanges,
   dots,
   info,
 } from "../src/substances.ts";
@@ -36,6 +38,41 @@ test("o catálogo portátil corresponde à fonte Swift", () => {
     281,
   );
   assert.equal(canonical("cafeína"), r.substance);
+});
+test("faixas de dose usam os mesmos limites da classificação do diário", () => {
+  const scale = info(r).dose;
+  assert.deepEqual(doseRanges(scale), [
+    { level: 0, label: "Limiar", max: 10 },
+    { level: 1, label: "Leve", min: 10, max: 50 },
+    { level: 2, label: "Comum", min: 50, max: 150 },
+    { level: 3, label: "Forte", min: 150, max: 500 },
+    { level: 4, label: "Pesada", min: 500 },
+  ]);
+  for (const { roas } of catalog)
+    for (const { dose } of roas)
+      for (const { level, min, max } of doseRanges(dose)) {
+        const a = { unit: dose.units, value: min ?? max / 2 };
+        assert.equal(classification(a, dose), level);
+        if (max != null)
+          assert.notEqual(classification({ ...a, value: max }, dose), level);
+      }
+});
+test("faixas incompletas mantêm apenas intervalos conhecidos", () => {
+  const scale = { units: "mg", commonMin: 0.5, strongMin: 2 };
+  assert.deepEqual(doseRanges(scale), [
+    { level: 2, label: "Comum", min: 0.5, max: 2 },
+  ]);
+  assert.deepEqual(doseRanges({ units: "g", lightMin: 1, heavyMin: 5 }), [
+    { level: 0, label: "Limiar", max: 1 },
+    { level: 4, label: "Pesada", min: 5 },
+  ]);
+});
+test("sem escala para referências ausentes, inválidas ou fora de ordem", () => {
+  assert.deepEqual(doseRanges(), []);
+  assert.deepEqual(doseRanges({ units: "mg" }), []);
+  assert.deepEqual(doseRanges({ units: " ", lightMin: 1 }), []);
+  for (const heavyMin of [-1, 0, 1, 2, NaN, Infinity])
+    assert.deepEqual(doseRanges({ units: "mg", lightMin: 2, heavyMin }), []);
 });
 test("soma somente registros próprios com a mesma via e unidade", () => {
   assert.deepEqual(totals([r]), []);

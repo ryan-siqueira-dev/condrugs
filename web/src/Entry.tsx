@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronLeft, Plus, Check, Star, TriangleAlert } from "lucide-react";
+import { DoseCard } from "./DoseCard";
 import { Sheet, local, arrow, date } from "./shared";
 import {
   canonical,
@@ -35,7 +36,7 @@ export function Entry({
   done: (id: string) => void;
   close: () => void;
 }) {
-  const [step, go] = useState(record ? 1 : 0);
+  const [step, go] = useState(record ? 2 : 0);
   const [name, choose] = useState(record ? canonical(record.substance) : "");
   const [query, search] = useState("");
   const [route, via] = useState(record ? routeKey(record.route) : "");
@@ -180,20 +181,82 @@ export function Entry({
     (!valid(amount) ||
       !unit.trim() ||
       (estimate && deviation && !valid(deviation)));
+  function back() {
+    go(step - 1);
+    fail("");
+  }
+  if (step === 2)
+    return (
+      <Sheet
+        title="Dose"
+        close={close}
+        toolbar={
+          <header className="dose-toolbar">
+            <button type="button" aria-label="Voltar" onClick={back}>
+              <ChevronLeft size={24} strokeWidth={2.5} />
+            </button>
+            <button type="button" onClick={close}>
+              Cancelar
+            </button>
+            <button type="submit" form="entry-dose">
+              Próximo
+            </button>
+          </header>
+        }
+      >
+        <form
+          id="entry-dose"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (badDose)
+              return fail("Confira o valor, a unidade e a estimativa.");
+            fail("");
+            go(3);
+          }}
+        >
+          <h1>Dose</h1>
+          <h3>
+            {display(name)} · {routeLabel(route)}
+          </h3>
+          <DoseCard
+            scale={roa?.dose}
+            amount={amount}
+            value={valid(amount) ? current.value : undefined}
+            setAmount={setAmount}
+            unit={unit}
+            setUnit={setUnit}
+            estimate={estimate}
+            estimateDose={estimateDose}
+            deviation={deviation}
+            setDeviation={setDeviation}
+          />
+          {error && badDose && (
+            <p role="alert" className="red">
+              {error}
+            </p>
+          )}
+          {record?.originalAmount && (
+            <p>Quantidade original · {record.originalAmount}</p>
+          )}
+          {record?.amount && initial?.value == null && (
+            <p>
+              Registro anterior “{record.amount}”. Confira os dados antes de
+              salvar.
+            </p>
+          )}
+        </form>
+      </Sheet>
+    );
+
   return (
     <Sheet title={record ? "Editar registro" : "Novo registro"} close={close}>
       <div className="steps">
-        {[0, 1, 2].map((i) => (
+        {[0, 1, 2, 3].map((i) => (
           <span key={i} className={i <= step ? "on" : ""} />
         ))}
       </div>
       {step > 0 && (
-        <button
-          onClick={() => {
-            go(step - 1);
-            fail("");
-          }}
-        >
+        <button onClick={back}>
           <ChevronLeft size={17} /> Voltar
         </button>
       )}
@@ -230,18 +293,14 @@ export function Entry({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (step === 1) {
-              if (badDose)
-                return fail("Confira o valor, a unidade e a estimativa.");
-              go(2);
-              fail("");
-            } else void save();
+            if (step === 1) go(2);
+            else void save();
           }}
         >
           <h1>{display(name)}</h1>
           {step === 1 ? (
             <>
-              <h3>Via e quantidade</h3>
+              <h3>Via de administração</h3>
               <section>
                 <label>
                   Via
@@ -265,105 +324,7 @@ export function Entry({
                     ))}
                   </select>
                 </label>
-                <label>
-                  Quantidade
-                  <input
-                    aria-label="Quantidade"
-                    inputMode="decimal"
-                    placeholder="Desconhecida"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Unidade
-                  <input
-                    aria-label="Unidade"
-                    list="units"
-                    placeholder="Ex. porção"
-                    value={unit}
-                    onChange={(e) => setUnit(e.target.value)}
-                  />
-                </label>
-                <datalist id="units">
-                  {["mg", "g", "µg", "mL", "porção", "unidade"].map((n) => (
-                    <option key={n}>{n}</option>
-                  ))}
-                </datalist>
-                {amount && (
-                  <label>
-                    Quantidade estimada
-                    <input
-                      type="checkbox"
-                      checked={estimate}
-                      onChange={(e) => estimateDose(e.target.checked)}
-                    />
-                  </label>
-                )}
-                {estimate && amount && (
-                  <label>
-                    Margem ±
-                    <input
-                      inputMode="decimal"
-                      value={deviation}
-                      onChange={(e) => setDeviation(e.target.value)}
-                    />
-                  </label>
-                )}
-                {route === "oral" && (
-                  <label>
-                    Estômago
-                    <select
-                      value={delay}
-                      onChange={(e) => shift(+e.target.value)}
-                    >
-                      {[
-                        "Vazio",
-                        "Pouco cheio",
-                        "Meio cheio",
-                        "Cheio",
-                        "Muito cheio",
-                      ].map((v, i) => (
-                        <option key={v} value={[0, 0.75, 1.5, 3, 4][i]}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
               </section>
-              {record?.originalAmount && (
-                <p>Quantidade original · {record.originalAmount}</p>
-              )}
-              {record?.amount && initial?.value == null && (
-                <p>
-                  Registro anterior “{record.amount}”. Confira os dados antes de
-                  salvar.
-                </p>
-              )}
-              <h3>Tempo de efeito estimado</h3>
-              <section className="info">
-                <Durations duration={roa?.duration} />
-              </section>
-              <h3>Cor</h3>
-              <section className="palette">
-                {swatches.map((c, i) => (
-                  <button
-                    type="button"
-                    key={c}
-                    aria-label={"Cor " + (i + 1)}
-                    style={{ background: c }}
-                    onClick={() => setColor(c)}
-                  >
-                    {color === c && <Check />}
-                  </button>
-                ))}
-              </section>
-              {error && (
-                <p role="alert" className="red">
-                  {error}
-                </p>
-              )}
               <button className="primary" type="submit">
                 Continuar
               </button>
@@ -452,6 +413,47 @@ export function Entry({
                   value={notes}
                   onChange={(e) => note(e.target.value)}
                 />
+              </section>
+              {route === "oral" && (
+                <section>
+                  <label>
+                    Estômago
+                    <select
+                      value={delay}
+                      onChange={(e) => shift(+e.target.value)}
+                    >
+                      {[
+                        "Vazio",
+                        "Pouco cheio",
+                        "Meio cheio",
+                        "Cheio",
+                        "Muito cheio",
+                      ].map((v, i) => (
+                        <option key={v} value={[0, 0.75, 1.5, 3, 4][i]}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </section>
+              )}
+              <h3>Tempo de efeito estimado</h3>
+              <section className="info">
+                <Durations duration={roa?.duration} />
+              </section>
+              <h3>Cor</h3>
+              <section className="palette">
+                {swatches.map((c, i) => (
+                  <button
+                    type="button"
+                    key={c}
+                    aria-label={"Cor " + (i + 1)}
+                    style={{ background: c }}
+                    onClick={() => setColor(c)}
+                  >
+                    {color === c && <Check />}
+                  </button>
+                ))}
               </section>
               {alerts.map((p) => (
                 <p key={p.a + p.b} className="red">

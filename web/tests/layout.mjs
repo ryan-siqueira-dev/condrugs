@@ -102,12 +102,18 @@ for (const engine of [webkit, chromium]) {
     await check("duracao");
     await click("Fechar");
     await page.locator(".intake").first().click();
-    await page.getByLabel("Quantidade", { exact: true }).fill("2");
-    await click("Continuar");
+    const quantity = page.getByLabel("Quantidade", { exact: true });
+    await expect(quantity).toHaveValue("1");
+    await expect(quantity).toBeFocused();
+    await quantity.clear();
+    await expect(page.getByPlaceholder("Dose pura")).toBeVisible();
+    await check("dose");
+    await quantity.fill("2");
+    await click("Próximo");
     await click("Salvar registro");
     await page.getByText("3 mg", { exact: true }).waitFor();
     await page.locator(".intake").first().click();
-    await click("Continuar");
+    await click("Próximo");
     page.once("dialog", (d) => d.accept());
     await click("Excluir registro");
     await expect(page.locator(".plot circle")).toHaveCount(3);
@@ -134,6 +140,24 @@ for (const engine of [webkit, chromium]) {
       for (const width of [320, 375, 430]) {
         await page.setViewportSize({ width, height: 812 });
         await check("dark-" + width);
+        await page.locator(".intake").first().click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.getByRole("status")).toContainText(/limiar/i);
+        assert(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth));
+        const unit = dialog.getByLabel("Unidade", { exact: true });
+        assert(
+          await unit.evaluate(
+            (input) => input.scrollWidth <= input.clientWidth,
+          ),
+        );
+        await check("dose-dark-" + width);
+        await unit.fill("mg/kg of body weight");
+        assert(
+          await unit.evaluate(
+            (input) => input.scrollWidth <= input.clientWidth,
+          ),
+        );
+        await click("Cancelar");
       }
     }
     assert.deepEqual(errors, []);
