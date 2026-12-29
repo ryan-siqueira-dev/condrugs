@@ -6,7 +6,7 @@ O inventário cobre os 67 arquivos terminados em `Screen.swift`, incluindo o rot
 
 ## Verificação da PWA
 
-A compilação e os 21 testes de domínio passaram. As cinco suítes de navegador passaram com Chromium e WebKit em Linux, em contêiner com a rede padrão do Docker e servidores locais descartáveis. A primeira execução sem rota de rede abria a tela offline já no primeiro acesso. A simulação offline posterior ao login passou nos dois motores.
+A compilação e os 23 testes de domínio passaram. As cinco suítes originais de navegador passaram com Chromium e WebKit em Linux, em contêiner com a rede padrão do Docker e servidores locais descartáveis. A primeira execução sem rota de rede abria a tela offline já no primeiro acesso. A simulação offline posterior ao login passou nos dois motores.
 
 As capturas abaixo usam dados fictícios. Os testes de layout também verificam a largura disponível em 320, 375 e 430 pixels no detalhe e no formulário de dose em modo escuro. As telas do iOS nativo não foram executadas nesta auditoria.
 
@@ -30,7 +30,7 @@ As capturas abaixo usam dados fictícios. Os testes de layout também verificam 
 | [ContentView](../../PsychonautWiki%20Journal/Main/Content/ContentView.swift) | [main](../src/main.tsx) | Adaptado. Abas móveis e barra lateral de PC, com acesso discreto. |
 | [GetScreen](../../PsychonautWiki%20Journal/Main/Navigation/GetScreen.swift) | [main](../src/main.tsx) | Adaptado. Roteador distribuído entre abas e diálogos, sem pilha de NavigationStack. |
 | [WelcomeScreen](../../PsychonautWiki%20Journal/Main/Content/Welcome%20Screen/WelcomeScreen.swift) | [Extras](../src/Extras.tsx) | Adaptado. Boas-vindas no diário vazio e em Ajustes, sem bloquear o primeiro acesso. |
-| [LockScreen](../../PsychonautWiki%20Journal/Main/LockScreen.swift) | [main](../src/main.tsx) | Parcial. Senha e temporizador de sessão. Sem autenticação local do iOS. |
+| [LockScreen](../../PsychonautWiki%20Journal/Main/LockScreen.swift) | [main](../src/main.tsx) | Adaptado. Senha, temporizador e chave de acesso opcional com WebAuthn PRF, testada com autenticador virtual no Chromium. |
 | [JournalAuthenticatorWrapperView](../../PsychonautWiki%20Journal/Main/JournalAuthenticatorWrapperView.swift) | [main](../src/main.tsx) | Adaptado. Desbloqueio offline, revogação e acesso lembrado são específicos da web. |
 | [WebViewScreen](../../PsychonautWiki%20Journal/Search/Substance/Web/WebViewScreen.swift) | [pages](../src/pages.tsx) | Adaptado. Artigos externos abrem em outra aba. |
 
@@ -43,7 +43,7 @@ As capturas abaixo usam dados fictícios. Os testes de layout também verificam 
 | [ExperienceRow](../../PsychonautWiki%20Journal/Journal/Other/ExperienceRow/ExperienceRow.swift) | [diary](../src/diary.tsx) | Adaptado. Cores, pessoas, local, avaliação e ações por deslize ou menu de contexto. Exclusão pede confirmação. |
 | [JournalCalendarScreen](../../PsychonautWiki%20Journal/Journal/JournalCalendarScreen.swift) | [diary](../src/diary.tsx) | Adaptado. Mês com cores por dia e filtro das experiências. |
 | [ExperienceScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/ExperienceScreen.swift) | [diary](../src/diary.tsx) | Adaptado. Gráfico por participante, totais pessoais, notas e fichas opcionais. |
-| [TimelineScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/TimelineScreen.swift) | [Timeline](../src/Timeline.tsx) | Parcial. Zoom, cursor, horários e fases. Sem equivalência numérica certificada de cada curva. |
+| [TimelineScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/TimelineScreen.swift) | [Timeline](../src/Timeline.tsx) | Parcial. Zoom, cursor, horários e fases. Intervalos com fases completas usam 30 segmentos e os pesos do Swift. Não houve comparação direta com o binário iOS. |
 | [ExplainExperienceSectionScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/ExplainExperienceSectionScreen.swift) | [Timeline](../src/Timeline.tsx) | Integrado. Explicação e durações no gráfico ampliado. |
 | [GoThroughAllInteractionsScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/GoThroughAllInteractionsScreen.swift) | [diary](../src/diary.tsx) | Adaptado. Alertas por par e revisão das listas do catálogo. |
 | [EditIngestionScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/Edit%20Ingestion/EditIngestionScreen.swift) | [Entry](../src/Entry.tsx) | Adaptado. Reutiliza o fluxo de registro, mantém exclusão com confirmação. |
@@ -56,20 +56,20 @@ As capturas abaixo usam dados fictícios. Os testes de layout também verificam 
 | [EditOverallRatingScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/Rating/EditOverallRatingScreen.swift) | [diary](../src/diary.tsx) | Integrado. Avaliação geral sem horário. |
 | [AddLocationScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/Location/AddLocationScreen.swift) | [Location](../src/Location.tsx) | Adaptado. Nome, geolocalização ou escolha no mapa online. |
 | [EditLocationScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/Location/EditLocationScreen.swift) | [Location](../src/Location.tsx) | Adaptado. Troca e remoção de coordenadas. Mapa opcional em vez de MapKit. |
-| [LiveActivityButton](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/LiveActivityButton.swift) | — | Ausente. A extensão TimelineWidget permanece no projeto Swift. |
+| [LiveActivityButton](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/LiveActivityButton.swift) | [diary](../src/diary.tsx) | Parcial. Painel recente com tempo decorrido no diário. A extensão TimelineWidget permanece no projeto Swift. |
 
 ## Registro
 
 | Swift | React | Resultado |
 |---|---|---|
-| [ChooseSubstanceScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/Choose%20Substance/ChooseSubstanceScreen.swift) | [Entry](../src/Entry.tsx) | Parcial. Busca, favoritos e oito atalhos recentes por substância, via e unidade. Não preenche doses anteriores. |
+| [ChooseSubstanceScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/Choose%20Substance/ChooseSubstanceScreen.swift) | [Entry](../src/Entry.tsx) | Adaptado. Busca, favoritos e oito atalhos. Na etapa de dose, cópia manual de medidas pessoais compatíveis, exceto MDMA e unidades personalizadas. |
 | [AcknowledgeSaferUseScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/AcknowledgeSaferUseScreen.swift) | [Entry](../src/Entry.tsx) | Adaptado. No modo detalhado, apresenta os textos disponíveis antes das interações. |
 | [AcknowledgeInteractionsView](../../PsychonautWiki%20Journal/Add%20Ingestion/Interactions/AcknowledgeInteractionsView.swift) | [Entry](../src/Entry.tsx) | Adaptado. Etapa por nível no modo detalhado, com alertas da experiência e das 48 horas anteriores ao finalizar. |
 | [ChooseRouteScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/Route/ChooseRouteScreen.swift) | [Entry](../src/Entry.tsx) | Integrado. Vias do catálogo antes das demais. |
 | [ChooseOtherRouteScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/Route/ChooseOtherRouteScreen.swift) | [Entry](../src/Entry.tsx) | Integrado. Opções adicionais no seletor. |
 | [CustomSubstanceChooseRouteScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/Route/custom/CustomSubstanceChooseRouteScreen.swift) | [Entry](../src/Entry.tsx) | Integrado. Reutiliza o seletor de via. |
 | [ChooseDoseScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/Dose/ChooseDoseScreen.swift) | [DoseCard](../src/DoseCard.tsx) | Adaptado. Faixas, quantidade desconhecida, unidade e margem. |
-| [ChooseMDMADoseScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/Dose/MDMA%20Dose/ChooseMDMADoseScreen.swift) | [DoseCard](../src/DoseCard.tsx) | Parcial. Registro manual, sem sugestão personalizada ou preenchimento automático. |
+| [ChooseMDMADoseScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/Dose/MDMA%20Dose/ChooseMDMADoseScreen.swift) | [DoseCard](../src/DoseCard.tsx) | Parcial. Registro manual com consulta ao histórico, sem sugestão personalizada ou preenchimento automático. |
 | [MDMAMaxDoseCalculator](../../PsychonautWiki%20Journal/Add%20Ingestion/Dose/MDMA%20Dose/MDMAMaxDoseCalculator.swift) | — | Ausente. A web não recomenda um máximo por peso e gênero. |
 | [CustomSubstanceChooseDoseScreen](../../PsychonautWiki%20Journal/Add%20Ingestion/Dose/custom/CustomSubstanceChooseDoseScreen.swift) | [Entry](../src/Entry.tsx) | Integrado. Medida livre e estimativas. |
 | [ChooseCustomUnitScreen](../../PsychonautWiki%20Journal/Journal/Other/Experience/Components/Edit%20Ingestion/ChooseCustomUnitScreen.swift) | [Entry](../src/Entry.tsx) | Integrado. Seletor por substância e via. |
@@ -133,7 +133,7 @@ As capturas abaixo usam dados fictícios. Os testes de layout também verificam 
 
 ## Limites e reprodução
 
-- Reprodução web com React DOM. Siri, App Intents, Live Activities, Dynamic Island, Face ID e o toque háptico específico do iOS não estão conectados à PWA. O atalho `/#latest` continua disponível. O código Swift original foi preservado.
+- Reprodução web com React DOM. Siri, App Intents, Live Activities, Dynamic Island, Face ID e o toque háptico específico do iOS não estão conectados à PWA. A PWA oferece vibração opcional ao salvar e atalhos `/#latest`, `/#new` e `/#search`. O aparelho escolhe o método de verificação da chave de acesso. O código Swift original foi preservado.
 - Os testes de domínio conferem o catálogo e exemplos do repositório, incluindo as 401 vias. Não executam os binários Swift. O catálogo histórico, os guias e as curvas não têm validação clínica.
-- [Testes de fluxos](../tests/flows.mjs), [layout](../tests/layout.mjs), [novos fluxos](../tests/parity.mjs), [sincronização](../tests/sync.mjs), [sessões](../tests/remember.mjs) e [domínio](../tests/domain.mjs). Consulte os comandos no [README](../README.md). O teste de mapa intercepta imagens externas e usa dados fictícios.
+- [Testes de fluxos](../tests/flows.mjs), [layout](../tests/layout.mjs), [novos fluxos](../tests/parity.mjs), [sincronização](../tests/sync.mjs), [sessões](../tests/remember.mjs), [chave de acesso](../tests/passkey.mjs) e [domínio](../tests/domain.mjs). Consulte os comandos no [README](../README.md). O teste de mapa intercepta imagens externas e usa dados fictícios.
 - Para conferir no iPhone, usar a mesma amostra fictícia nos dois aplicativos, comparar fontes, tamanhos dinâmicos, contraste, transições, VoiceOver, teclado e gestos. Conferir retomada offline pelo ícone da tela inicial e a atualização coordenada do servidor e do cliente.

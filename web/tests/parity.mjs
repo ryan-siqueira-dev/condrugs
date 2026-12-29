@@ -61,7 +61,7 @@ for (const engine of [chromium, webkit]) {
     await snap("qr");
     await click("Fechar");
     await click("Perguntas frequentes");
-    await p.locator("summary").first().click();
+    await p.locator("dialog summary").first().click();
     await click("Fechar");
     await click("Unidades personalizadas");
     await click("＋ Nova unidade");
@@ -86,7 +86,7 @@ for (const engine of [chromium, webkit]) {
       .getByRole("button", { name: "Modo detalhado" })
       .click({ clickCount: 3 });
     await click("Diário");
-    await click("Nova experiência");
+    await p.goto(server.url + "/#new");
     await p.getByRole("searchbox").fill("Cafeína");
     await click("Cafeína");
     await click("Ver interações");
@@ -109,6 +109,17 @@ for (const engine of [chromium, webkit]) {
     await field("Avaliação").selectOption("+++");
     await click("Salvar experiência");
     await p.getByText("Geral · Avaliação").waitFor();
+    await p
+      .locator("main")
+      .getByRole("button", { name: "Diário", exact: true })
+      .click();
+    await p.locator(".diary-activity").click();
+    await expect(p.locator(".amount")).toHaveText("6 mg");
+    await click("Ajustes");
+    await p.goto(server.url + "/#search");
+    await expect(p.getByPlaceholder("Buscar experiências")).toBeVisible();
+    await p.goto(server.url + "/#latest");
+    await expect(p.locator(".amount")).toHaveText("6 mg");
     await click("Estatísticas");
     await click("Tolerância");
     await click("90 d");

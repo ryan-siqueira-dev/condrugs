@@ -13,7 +13,7 @@ import {
   dots,
   info,
 } from "../src/substances.ts";
-import { curves, span, heightAt } from "../src/curves.ts";
+import { curves, span, heightAt, intervalRows } from "../src/curves.ts";
 import { decodeBackup, merge } from "../src/store.ts";
 import { empty, reconcile } from "../src/reconcile.ts";
 const r = {
@@ -115,11 +115,67 @@ test("curva completa, atrasos, intervalo e registros repetidos sobre a meia-noit
         heightAt(b.points, x),
     ) < 1e-8,
   );
-  const spread = curves([{ ...r, endTime: second.time }])[0];
-  assert.equal(spread.points.at(-1)[0] - a.points.at(-1)[0], 2 * hour);
   assert.equal(
     curves([{ ...r, delay: 1.5 }])[0].points.at(-1)[0] - a.points.at(-1)[0],
     1.5 * hour,
+  );
+});
+test("intervalos seguem os 30 segmentos e os pesos de FullCumulativeTimelines", () => {
+  const minute = 60000;
+  const start = Date.parse(r.time);
+  const interval = (minutes) => ({
+    ...r,
+    delay: 1.5,
+    endTime: new Date(start + minutes * minute).toISOString(),
+  });
+  // 7.5 min onset, 35 min comeup. Short ranges retain the point weight.
+  const point = curves([r])[0];
+  assert.equal(
+    curves([interval(59)])[0].points.at(-1)[0],
+    point.points.at(-1)[0] + 59 * minute,
+  );
+  // From peak.min onward, Swift uses 90 min peak and 480 min offset.
+  for (const minutes of [60, 120]) {
+    const range = curves([interval(minutes)])[0];
+    const width = minutes + 35 + 90 + 480;
+    assert.equal(range.points.length, 31);
+    assert.deepEqual(range.points[0], [start + 7.5 * minute, 0]);
+    assert.deepEqual(range.points.at(-1), [start + (7.5 + width) * minute, 0]);
+    const expected = (0.1 * (width / 30) ** 2) / (2 * 35 * minutes);
+    assert(Math.abs(range.points[1][1] - expected) < 1e-10);
+    const mixed = curves([second, interval(minutes)])[0];
+    assert.equal(mixed.start, start);
+    for (const [x, y] of mixed.points) {
+      assert(
+        Math.abs(
+          y -
+            heightAt(range.points, x) -
+            heightAt(curves([second])[0].points, x),
+        ) < 1e-10,
+      );
+    }
+  }
+  const partial = curves([{ ...interval(30), substance: "2-Aminoindane" }])[0];
+  assert.deepEqual(partial.points, [[start, 0]]);
+  assert.equal(partial.dashedFrom, undefined);
+  assert.equal(partial.end, start + 30 * minute);
+});
+test("intervalos simultâneos ocupam linhas distintas e liberam espaço ao terminar", () => {
+  const rows = intervalRows([
+    { start: 4, end: 6 },
+    { start: 1, end: 3 },
+    { start: 2, end: 5 },
+    { start: 3, end: 4 },
+    { start: 3, end: 3 },
+  ]);
+  assert.deepEqual(
+    rows.map(({ start, row }) => [start, row]),
+    [
+      [1, 0],
+      [2, 1],
+      [3, 0],
+      [4, 0],
+    ],
   );
 });
 test("curva parcial, desconhecida e validação de faixas", () => {

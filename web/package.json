@@ -12,12 +12,14 @@
     "test:domain": "node tests/domain.mjs",
     "test:parity": "node tests/parity.mjs",
     "test:layout": "node tests/layout.mjs",
+    "test:passkey": "node tests/passkey.mjs",
     "test:remember": "node tests/remember.mjs"
   },
   "dependencies": {
     "dexie": "4.4.7",
     "leaflet": "^1.9.4",
     "lucide-react": "1.96.0",
+    "postgres": "3.4.7",
     "qrcode.react": "^4.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

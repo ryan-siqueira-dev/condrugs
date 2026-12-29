@@ -4,7 +4,15 @@ Adaptação pessoal independente do [PsychonautWiki Journal para iOS](https://gi
 
 A [auditoria por tela](docs/auditoria-ios.md) relaciona os destinos Swift às telas React e descreve as diferenças conhecidas.
 
-## Uso no PC e no iPhone
+## Produção na Vercel e no Supabase
+
+Abra [ConDrugs](https://condrugs.vercel.app) em todos os aparelhos. No iPhone, adicione o novo endereço à Tela de Início e entre pelo ícone com o e-mail e a senha habituais. Selecione a opção de manter o acesso e aguarde “Sincronizado”. O login salvo e alterações offline pertencem à origem anterior. Guarde o app antigo até conferir os registros e exportar eventuais alterações pendentes. A cópia local em Docker é independente. Evite editar nas duas versões.
+
+A raiz de publicação é `web/`. A Vercel usa `JOURNAL_EMAIL`, `JOURNAL_HASH`, `JOURNAL_SECRET` e `DATABASE_URL` como segredos do servidor. A URL aponta para o pooler transacional do Supabase com o usuário `condrugs_app`. O certificado público em `api/_ca.js` é o Supabase Root 2021 CA. O banco precisa da migração em `supabase/migrations`, de uma senha exclusiva para a função de banco e de uma linha inicial em `condrugs.journal` com id 1, revisão e envelope cifrado originais. Só habilite a produção depois de conferir essa cópia.
+
+A API aceita até 4 MiB por envelope cifrado. Na primeira alteração do dia, o banco guarda a versão anterior em `condrugs.history` e descarta cópias com 30 dias ou mais. Exporte também backups criptografados pelo app. Para testar com uma sessão fictícia, rode `node --env-file=/caminho/privado/cloud.env tests/cloud.mjs` com a URL do banco já inicializado. O teste cria e revoga uma autorização temporária e verifica a rejeição de uma revisão inválida.
+
+## Alternativa local com Docker no PC e no iPhone
 
 Conecte o Tailscale e abra o endereço privado do Journal indicado por `tailscale serve status` nos dois aparelhos. No Safari do iPhone, use Compartilhar → Adicionar à Tela de Início → Abrir como App da Web. Abra pelo ícone e faça o primeiro login com o PC ligado. Aguarde “Sincronizado”. Salve antes de sair.
 
@@ -16,6 +24,7 @@ Se aparecer **Atualização disponível**, salve os formulários, toque em **Atu
 
 **Manter conectado neste aparelho** vem marcado na tela de login. Entre uma vez no navegador do PC e outra pelo ícone do app no iPhone. Aguarde **Sincronizado** e confirme em **Ajustes** que aparece **Acesso salvo neste aparelho**. O diário reabre sem senha, inclusive offline, e o bloqueio automático fica desativado. Quem tiver acesso ao seu aparelho desbloqueado poderá ler o diário. Em um aparelho compartilhado, desmarque a opção antes de entrar.
 
+- Para exigir confirmação ao reabrir, use **Ajustes → Proteger com chave de acesso** após salvar o login. Informe a senha do diário e confirme a criação e o uso da chave. O navegador e o autenticador precisam oferecer WebAuthn com PRF. Use HTTPS ou localhost. A verificação pode usar PIN ou biometria. A opção ativa o bloqueio temporário e cifra as chaves locais e a autorização do aparelho. Guarde a senha. Se a ativação falhar, o login automático permanece ativo até você bloquear o diário.
 - **Ajustes → Bloquear diário** remove as chaves salvas nesse perfil e fecha as outras abas que usam esse acesso. No PC, **Bloquear** faz o mesmo. As entradas cifradas e as alterações pendentes ficam no aparelho. O bloqueio também funciona offline.
 - A autorização do servidor é renovada durante o uso. Após 180 dias sem renovação, ao apagar os dados do site ou ao perder o cookie, será preciso entrar novamente com conexão. Uma cópia já desbloqueada offline continua acessível até o bloqueio local ou a próxima verificação no servidor.
 - Se o diário já estiver neste aparelho, você pode desbloqueá-lo mesmo sem conexão com o PC. Com a opção marcada, deixe o diário aberto até sincronizar. O app salva o acesso assim que o servidor confirma o login. Fechar ou bloquear antes disso cancela a tentativa.
@@ -33,7 +42,9 @@ Capturas do WebKit com dados fictícios. A interface inicia em modo discreto. Em
 
 - Use **+** para registrar uma substância. Confira a via, a unidade e o horário. O diário sugere uma experiência próxima com base na primeira e na última administração. É possível escolher outra ou criar uma nova.
 - Em **Dose**, a escala mostra as faixas da PsychonautWiki para a substância e a via selecionadas. Ao digitar, a cor e o texto indicam a faixa do valor central. São referências gerais, sem previsão do efeito individual. Toque na unidade para editá-la. A entrada direta não converte unidades. Uma medida personalizada usa o valor por unidade cadastrado, quando conhecido. Deixe a dose vazia para registrar uma quantidade desconhecida ou ative **Estimativa** para informar a margem.
-- Abra um registro para editar. Para adicionar notas com horário, avaliações e localização opcional, use o lápis da experiência. O relógio alterna o formato dos horários. O atalho `/#latest` abre a experiência mais recente.
+- Abra um registro para editar. Para adicionar notas com horário, avaliações e localização opcional, use o lápis da experiência. O relógio alterna o formato dos horários. Os atalhos `/#latest`, `/#new` e `/#search` abrem a experiência mais recente, um novo registro e a busca. O painel do diário destaca o último registro nas 12 horas anteriores enquanto a página estiver aberta. Essa janela organiza a lista e não estima a duração de efeitos.
+- Em **Dose → Registros recentes**, confira até cinco registros pessoais da mesma substância e via. **Copiar quantidade** preenche medidas compatíveis, incluindo a margem de incerteza. Confira o formulário antes de salvar. Medidas personalizadas ficam de fora e o histórico de MDMA é apenas para consulta.
+- **Ajustes → Vibrar ao salvar** aparece quando o navegador oferece vibração. A preferência vale apenas naquele navegador.
 - Toque nas curvas para ver o horário e as fases estimadas. Em **Duração e limites da estimativa**, amplie o gráfico e consulte os intervalos de cada via. As opções de **Ajustes** permitem separar os registros repetidos, normalizar a altura por substância e via e ocultar os pontos de classificação.
 - **Dose acumulada** agrupa registros próprios repetidos na mesma experiência. Os totais ficam separados por via. Uma quantidade ausente ou unidades incompatíveis tornam o total desconhecido. Os registros individuais continuam visíveis.
 - **Estatísticas** permite selecionar experiências, administrações ou dosagem. O ícone de pulso abre as janelas de tolerância. O calendário altera a data final e cada linha abre o histórico da substância.
@@ -96,6 +107,7 @@ npm run test:domain
 npm test
 npm run test:sync
 npm run test:remember
+npm run test:passkey
 npm run test:layout
 npm run test:parity
 ```

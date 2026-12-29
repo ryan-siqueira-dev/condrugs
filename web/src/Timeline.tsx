@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { Maximize2, Info } from "lucide-react";
-import { curves, heightAt, type Point } from "./curves";
+import { curves, heightAt, intervalRows, span, type Point } from "./curves";
 import type { Journal, Experience } from "./store";
 import {
   canonical,
@@ -38,7 +38,7 @@ function phaseAt(
   m: ReturnType<typeof curves>[number]["markers"][number],
   cursor: number,
 ) {
-  if (cursor < m.start || cursor > m.points.at(-1)![0]) return;
+  if (cursor < m.start || cursor >= m.points.at(-1)![0]) return;
   if (!m.full || m.end > m.start) return "Fase incerta";
   const i = m.points.findIndex(([x]) => x > cursor);
   return [undefined, phases.onset, phases.comeup, phases.peak, phases.offset][
@@ -60,16 +60,20 @@ function Graph({
   const events = (item.events ?? []).filter(
     (n) => n.time && n.visible !== false,
   );
+  const markers = lines.flatMap((l) => l.markers);
+  const intervals = intervalRows(markers);
+  const rowCount = intervals.reduce((n, m) => Math.max(n, m.row + 1), 0);
   const ticks = [
-    ...lines.flatMap((l) => [l.start, l.end, l.points.at(-1)![0]]),
+    ...markers.flatMap((m) => [m.start, m.end, m.points.at(-1)![0]]),
     ...events.map((n) => Date.parse(n.time)),
   ];
   const min = Math.min(...ticks),
     max = Math.max(...ticks, min + 60000);
   const width = 340 * zoom,
-    h = large ? 256 : 150;
+    plotHeight = large ? 256 : 150,
+    h = plotHeight + rowCount * 12;
   const x = (t: number) => 8 + ((t - min) / (max - min)) * (width - 16);
-  const y = (v: number) => h - 6 - v * (h - 16);
+  const y = (v: number) => plotHeight - 6 - v * (plotHeight - 16);
   const step =
     [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080]
       .map((m) => m * 60000)
@@ -108,14 +112,12 @@ function Graph({
   const selected =
     cursor == null
       ? []
-      : lines
-          .flatMap((l) =>
-            l.markers.map((m) => ({
-              record: m.record,
-              start: m.start,
-              phase: phaseAt(m, cursor),
-            })),
-          )
+      : markers
+          .map((m) => ({
+            record: m.record,
+            start: m.start,
+            phase: phaseAt(m, cursor),
+          }))
           .filter((v) => v.phase);
   function inspect(svg: SVGSVGElement, clientX: number) {
     const box = svg.getBoundingClientRect();
@@ -202,20 +204,42 @@ function Graph({
                       )}
                     </>
                   )}
-                  {l.markers.map((m) => (
-                    <g key={m.record.id}>
+                  {l.markers
+                    .filter((m) => m.end === m.start)
+                    .map((m) => (
                       <circle
+                        key={m.record.id}
                         cx={x(m.start)}
                         cy={y(heightAt(l.points, m.start) / top)}
                         r="5"
                       />
-                      {m.end > m.start && (
-                        <path
-                          d={"M" + x(m.start) + " " + (h - 2) + " H" + x(m.end)}
-                          strokeWidth="3"
-                        />
-                      )}
-                    </g>
+                    ))}
+                </g>
+              );
+            })}
+            {intervals.map(({ record, start, end, row }) => {
+              const baseline = plotHeight + row * 12 + 5;
+              return (
+                <g key={record.id} stroke={tint(data, record.substance)}>
+                  <title>
+                    {display(record.substance)} · {time(start)} – {time(end)}
+                  </title>
+                  <line
+                    x1={x(start)}
+                    x2={x(end)}
+                    y1={baseline}
+                    y2={baseline}
+                    strokeWidth="5"
+                  />
+                  {[start, end].map((t) => (
+                    <line
+                      key={t}
+                      x1={x(t)}
+                      x2={x(t)}
+                      y1={baseline - 5}
+                      y2={baseline + 5}
+                      strokeWidth="2"
+                    />
                   ))}
                 </g>
               );
@@ -283,11 +307,17 @@ export function Timeline({ item, data }: Props) {
   ];
   const available =
     distinct.some((r) => info(r)?.duration) ||
+    item.records.some(
+      (r) => r.endTime && Date.parse(r.endTime) > Date.parse(r.time),
+    ) ||
     !!item.events?.some((n) => n.time && n.visible !== false);
   const unknown = distinct.some((r) => !info(r)?.duration);
   const partial = distinct.some((r) => {
     const d = info(r)?.duration;
-    return d && (!d.onset || !d.comeup || !d.peak || !d.offset);
+    return (
+      d &&
+      [d.onset, d.comeup, d.peak, d.offset].some((phase) => span(phase) == null)
+    );
   });
   return (
     <div className="chart">
@@ -297,11 +327,15 @@ export function Timeline({ item, data }: Props) {
         <p>Sem duração disponível para estes registros.</p>
       )}
       {available && unknown && (
-        <small>Registros sem duração aparecem apenas como pontos.</small>
+        <small>
+          Registros sem duração no catálogo mostram apenas o horário ou o
+          intervalo registrado.
+        </small>
       )}
       {partial && (
         <small>
           Fases incompletas no catálogo. Trechos tracejados são incertos.
+          Intervalos sem todas as fases aparecem sem curva.
         </small>
       )}
       <button onClick={() => expand(true)} className="chart-link">
@@ -332,10 +366,12 @@ export function Timeline({ item, data }: Props) {
           <p>
             Toque no gráfico para consultar o horário e as fases estimadas. A
             altura é relativa e as linhas tracejadas representam períodos
-            incertos. As fases são estimadas separadamente e a soma pode diferir
-            da duração total do catálogo. As curvas são estimativas do catálogo,
-            não medições do organismo nem indicação de segurança para repetir
-            uma dose ou dirigir.
+            incertos. As barras na base indicam intervalos registrados. O atraso
+            por alimentação só se aplica a registros orais em horário único. As
+            fases são estimadas separadamente e a soma pode diferir da duração
+            total do catálogo. As curvas são estimativas do catálogo, não
+            medições do organismo nem indicação de segurança para repetir uma
+            dose ou dirigir.
           </p>
           {distinct.map((r) => (
             <section className="info" key={r.id}>

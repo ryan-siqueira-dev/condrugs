@@ -39,26 +39,25 @@ export function heightAt(points: Point[], x: number) {
 // analytically over the sliding interval, sampling only for display.
 function spread(points: Point[], duration: number) {
   if (!duration) return points;
-  const xs = points.flatMap(([x]) => [x, x + duration]);
-  const start = xs[0],
-    end = xs.at(-1)!;
-  for (let i = 1; i < 140; i++) xs.push(start + ((end - start) * i) / 140);
-  return [...new Set(xs)]
-    .sort((a, b) => a - b)
-    .map((x): Point => {
-      let integral = 0;
-      for (let i = 1; i < points.length; i++) {
-        const [a, y] = points[i - 1],
-          [b, z] = points[i];
-        const left = Math.max(a, x - duration),
-          right = Math.min(b, x);
-        if (right > left)
-          integral +=
-            (right - left) *
-            (y + ((z - y) * ((left + right) / 2 - a)) / (b - a));
-      }
-      return [x, integral / duration];
-    });
+  // FullCumulativeTimelines samples from the end of onset, in 30 steps.
+  const start = points[1][0],
+    end = points.at(-1)![0] + duration;
+  return Array.from({ length: 31 }, (_, step): Point => {
+    if (step === 0) return [start, 0];
+    if (step === 30) return [end, 0];
+    const x = start + ((end - start) * step) / 30;
+    let integral = 0;
+    for (let i = 1; i < points.length; i++) {
+      const [a, y] = points[i - 1],
+        [b, z] = points[i];
+      const left = Math.max(a, x - duration),
+        right = Math.min(b, x);
+      if (right > left)
+        integral +=
+          (right - left) * (y + ((z - y) * ((left + right) / 2 - a)) / (b - a));
+    }
+    return [x, integral / duration];
+  });
 }
 function line(r: Intake, avg: number) {
   const start = Date.parse(r.time),
@@ -75,7 +74,12 @@ function line(r: Intake, avg: number) {
     standard > 0
       ? amount.value / standard
       : 1;
-  const w = (classification(amount, dose) ?? 2) / 4;
+  // Swift uses the midpoint for longer intervals, including the boundary.
+  const peakMin = span(d?.peak, 0);
+  const w =
+    duration > 0 && peakMin != null && duration >= peakMin
+      ? 0.5
+      : (classification(amount, dose) ?? 2) / 4;
   const lengths = [
     span(d?.onset),
     span(d?.comeup),
@@ -83,7 +87,8 @@ function line(r: Intake, avg: number) {
     span(d?.offset, w),
   ];
   const total = span(d?.total, w);
-  const delay = routeKey(r.route) === "oral" ? (r.delay ?? 0) * hour : 0;
+  const delay =
+    !duration && routeKey(r.route) === "oral" ? (r.delay ?? 0) * hour : 0;
   let t = start + delay;
   const points: Point[] = [[start, 0]];
   for (let i = 0; i < lengths.length; i++) {
@@ -94,7 +99,10 @@ function line(r: Intake, avg: number) {
   }
   const full = points.length === 5;
   let dashedFrom: number | undefined;
-  if (!full && total && start + delay + total > t) {
+  if (!full && duration) {
+    // GroupDrawable only draws a time bracket for incomplete range data.
+    points.length = 1;
+  } else if (!full && total && start + delay + total > t) {
     dashedFrom = t;
     if (points.length === 1 && delay > 0) points.push([t, 0]);
     // The archived total-only and onset+total drawables round the dotted
@@ -132,7 +140,10 @@ function line(r: Intake, avg: number) {
   };
 }
 export function curves(records: Intake[], individual = false) {
-  const groups = Map.groupBy(records, (r) =>
+  const ordered = [...records].sort(
+    (a, b) => Date.parse(a.time) - Date.parse(b.time),
+  );
+  const groups = Map.groupBy(ordered, (r) =>
     JSON.stringify([
       r.consumer ?? "",
       canonical(r.substance),
@@ -158,4 +169,20 @@ export function curves(records: Intake[], individual = false) {
     ]);
     return [{ ...lines[0], points, markers: lines }];
   });
+}
+
+// Keep overlapping intervals in separate rows and reuse the first free row.
+export function intervalRows<T extends { start: number; end: number }>(
+  markers: T[],
+) {
+  const ends: number[] = [];
+  return markers
+    .filter((m) => m.end > m.start)
+    .sort((a, b) => a.start - b.start)
+    .map((m) => {
+      const free = ends.findIndex((end) => end <= m.start);
+      const row = free === -1 ? ends.length : free;
+      ends[row] = m.end;
+      return { ...m, row };
+    });
 }

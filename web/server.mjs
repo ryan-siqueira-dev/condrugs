@@ -10,8 +10,8 @@ import {
   existsSync,
 } from "node:fs";
 import { extname } from "node:path";
-import session, { authorized } from "./api/session.js";
-import { deviceSessions } from "./api/devices.js";
+import session, { authorized } from "./api/_session.js";
+import { deviceSessions } from "./api/_devices.js";
 
 process.umask(0o077);
 const dir = process.env.DATA_DIR || "/data";

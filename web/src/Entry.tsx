@@ -105,6 +105,21 @@ export function Entry({
       if (shortcuts.size === 8) break;
     }
   }
+  const history =
+    step === 2 && !custom && !person.trim()
+      ? data.experiences
+          .flatMap((e) => e.records)
+          .filter(
+            (r) =>
+              !r.consumer &&
+              !r.originalAmount &&
+              r.id !== record?.id &&
+              canonical(r.substance) === name &&
+              routeKey(r.route) === route,
+          )
+          .sort((a, b) => b.time.localeCompare(a.time))
+          .slice(0, 5)
+      : [];
   const names = [
     ...new Set([
       ...data.favorites,
@@ -366,6 +381,48 @@ export function Entry({
             deviation={deviation}
             setDeviation={setDeviation}
           />
+          {history.length > 0 && (
+            <details className="dose-history">
+              <summary className="row">Registros recentes</summary>
+              <p>
+                Histórico pessoal desta via. Os valores registrados não indicam
+                uma dose segura.
+              </p>
+              {history.map((r) => {
+                const previous = parseAmount(r);
+                const canCopy =
+                  name.toUpperCase() !== "MDMA" &&
+                  previous.value != null &&
+                  previous.value > 0 &&
+                  !!previous.unit.trim() &&
+                  (!unit.trim() || previous.unit === unit.trim());
+                return (
+                  <div className="row" key={r.id}>
+                    <span className="grow">
+                      {describe(previous)}
+                      <small>{date(r.time)}</small>
+                    </span>
+                    {canCopy && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAmount(String(previous.value));
+                          setUnit(previous.unit);
+                          estimateDose(
+                            !!previous.estimate || previous.deviation != null,
+                          );
+                          setDeviation(previous.deviation?.toString() ?? "");
+                          fail("");
+                        }}
+                      >
+                        Copiar quantidade
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </details>
+          )}
           {custom && (
             <p>
               {custom.note} · {describe(parseAmount(current))}
