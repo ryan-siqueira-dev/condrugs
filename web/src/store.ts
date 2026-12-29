@@ -323,11 +323,11 @@ async function connect(
       void navigator.storage?.persist?.().catch(() => {});
     }
   }
-  let cachedBase = old?.base;
+  let hasBase = !!old?.base;
   async function persist(next: Journal, ack?: string) {
     const expected = revision;
     const sealed = await seal(next, key, salt, email);
-    const snapshot = ack ? await seal(next, key, salt) : cachedBase;
+    const snapshot = ack ? await seal(next, key, salt) : undefined;
     await db.transaction("rw", vault, async () => {
       const current = await vault.get("owner");
       if ((current?.revision ?? 0) !== expected)
@@ -338,15 +338,15 @@ async function connect(
         ...sealed,
         id: "owner",
         revision: expected + 1,
-        remoteRevision: ack ?? remoteRevision,
-        base: snapshot,
+        remoteRevision: ack ?? current?.remoteRevision,
+        base: snapshot ?? current?.base,
       });
     });
     revision++;
     data = next;
     if (ack) {
       base = next;
-      cachedBase = snapshot;
+      hasBase = true;
       remoteRevision = ack;
     }
   }
@@ -443,7 +443,8 @@ async function connect(
         let remote = base,
           version = remoteRevision;
         if (response.status === 204) {
-          if (version) throw Error("Servidor vazio. Confira o backup do PC.");
+          if (version || hasBase)
+            throw Error("Servidor vazio. Confira o backup do PC.");
           remote = empty;
         } else if (response.status === 200) {
           const row = await response.json();
@@ -465,7 +466,8 @@ async function connect(
           document.querySelector("dialog[open]")
         )
           throw Error();
-        const next = state.parse(reconcile(base, data, remote));
+        const sentLocal = data;
+        const next = state.parse(reconcile(base, sentLocal, remote));
         if (!same(next, remote)) {
           const payload = await seal(next, remoteCipher.key, remoteCipher.salt);
           if (revision !== expected || closed) throw Error();
@@ -479,6 +481,37 @@ async function connect(
             .string()
             .uuid()
             .parse((await result.json()).revision);
+          if (closed) throw Error();
+          const localOnly = same(sentLocal, next);
+          if (
+            localOnly ||
+            revision !== expected ||
+            document.querySelector("dialog[open]")
+          ) {
+            // A successful PUT remains our common ancestor even when another
+            // edit is in progress. Never replace the newer local journal.
+            // If the PUT merged remote edits, fetch them again before applying
+            // them to the UI, with our submitted local state as the merge base.
+            const snapshot =
+              localOnly && payload.salt === salt
+                ? payload
+                : await seal(sentLocal, key, salt);
+            const etag = localOnly ? version : undefined;
+            await db.transaction("rw", vault, async () => {
+              const current = await vault.get("owner");
+              if (closed || !current || current.revision !== revision)
+                throw Error();
+              await vault.put({
+                ...current,
+                base: snapshot,
+                remoteRevision: etag,
+              });
+            });
+            base = sentLocal;
+            hasBase = true;
+            remoteRevision = etag;
+            if (!localOnly) throw Error();
+          }
         }
         if (
           revision !== expected ||

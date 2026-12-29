@@ -66,6 +66,26 @@ for (const engine of [chromium, webkit]) {
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
     });
+    // Delay delivery to the app, including when a service worker controls the page.
+    await page.evaluate(() => {
+      const original = window.fetch.bind(window);
+      const gate = new Promise((resolve) => {
+        window.releaseFirstPut = resolve;
+      });
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        if (
+          args[0] === "/api/journal" &&
+          args[1]?.method === "PUT" &&
+          response.ok
+        ) {
+          window.fetch = original;
+          window.firstPutSeen = true;
+          await gate;
+        }
+        return response;
+      };
+    });
     const add = async (first, time) => {
       await tap(first ? "Nova experiência" : "Adicionar registro");
       await page.getByRole("searchbox").fill("Cafeína");
@@ -122,7 +142,20 @@ for (const engine of [chromium, webkit]) {
       await button("Editar").waitFor();
     };
     await add(true, "2026-03-10T23:00");
+    await page.waitForFunction(() => window.firstPutSeen);
     await add(false, "2026-03-11T00:00");
+    await page.evaluate(() => window.releaseFirstPut());
+    // Closing the previous sync effect may leave its status unchanged.
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate(() => window.dispatchEvent(new Event("online")));
+          return page.locator(".sync-status").innerText();
+        },
+        { timeout: 10000 },
+      )
+      .toBe("Sincronizado");
+    await expect(page.getByText(/Há versões diferentes/)).toHaveCount(0);
     await see("Dose acumulada");
     await see("20 mg");
     await tap("Duração e limites da estimativa");
