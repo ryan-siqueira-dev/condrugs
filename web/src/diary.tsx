@@ -1,3 +1,4 @@
+import "./diary-activity.css";
 import { ExperienceBands } from "./Tolerance";
 import { CatalogDetail } from "./pages";
 import { Welcome } from "./Extras";
@@ -358,6 +359,14 @@ export function Diary({
   }, [searching]);
   useEffect(() => {
     function openLatest() {
+      if (location.hash === "#new" || location.hash === "#latest") endSearch();
+      if (location.hash === "#new") {
+        showWelcome(false);
+        select("");
+        form(null);
+        history.replaceState(null, "", location.pathname);
+        return;
+      }
       if (location.hash !== "#latest" || !data.experiences.length) return;
       const last = data.experiences.reduce((a, b) =>
         latest(b) > latest(a) ? b : a,
@@ -411,6 +420,11 @@ export function Diary({
         .sort((a, b) => latest(b).localeCompare(latest(a)));
   const total = item ? totals(item.records) : [];
   const first = item?.records[0].time ?? "";
+  const activityTime = Math.max(now, Date.now());
+  const recentExperience = found.find((experience) => {
+    const age = activityTime - Date.parse(latest(experience));
+    return age >= 0 && age < 12 * 3600000;
+  });
   const current = item && now - Date.parse(latest(item)) < 12 * 3600000;
   const timeText = (time: string) =>
     mode === 3
@@ -814,6 +828,22 @@ export function Diary({
                 </p>
               </div>
             )
+          )}
+          {recentExperience && !searching && !day && !fav && (
+            <button
+              className="diary-activity"
+              onClick={() => go(recentExperience.id)}
+            >
+              <Clock3 size={21} aria-hidden />
+              <span>
+                <strong>Experiência recente</strong>
+                <small>
+                  Último registro de consumo{" "}
+                  {relative(latest(recentExperience), activityTime)}
+                </small>
+              </span>
+              <ChevronRight size={18} aria-hidden />
+            </button>
           )}
           {found.slice(0, limit).map((e) => {
             const names = [

@@ -12,6 +12,7 @@
     "test:domain": "node tests/domain.mjs",
     "test:parity": "node tests/parity.mjs",
     "test:layout": "node tests/layout.mjs",
+    "test:passkey": "node tests/passkey.mjs",
     "test:remember": "node tests/remember.mjs"
   },
   "dependencies": {

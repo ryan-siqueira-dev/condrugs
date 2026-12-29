@@ -36,7 +36,11 @@ export default defineConfig(({ mode }) => {
           display: "standalone",
           scope: "/",
           start_url: "/",
-          shortcuts: [{ name: "Última experiência", url: "/#latest" }],
+          shortcuts: [
+            { name: "Nova experiência", url: "/#new" },
+            { name: "Última experiência", url: "/#latest" },
+            { name: "Buscar no diário", url: "/#search" },
+          ],
           lang: "pt-BR",
           theme_color: "#f2f2f7",
           background_color: "#f2f2f7",

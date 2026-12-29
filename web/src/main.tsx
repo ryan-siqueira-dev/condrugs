@@ -1,3 +1,4 @@
+import { supportsPasskey } from "./passkey";
 import { Extras } from "./Extras";
 import {
   Suspense,
@@ -29,6 +30,8 @@ import {
 import {
   decodeBackup,
   hasLocal,
+  hasPasskey,
+  unlockPasskey,
   merge,
   resume,
   SessionExpired,
@@ -56,6 +59,85 @@ function lockDelay() {
 function lockText(minutes: number) {
   return minutes ? "após " + minutes + " min sem uso" : "ao sair do aplicativo";
 }
+function DeviceOptions({
+  store,
+  enabled,
+}: {
+  store: JournalStore;
+  enabled: () => void;
+}) {
+  const [vibrate, toggle] = useState(
+    () => localStorage.getItem("journal-vibration") === "1",
+  );
+  const [busy, wait] = useState(false);
+  const [error, report] = useState("");
+  return (
+    <>
+      {typeof navigator.vibrate === "function" && (
+        <label>
+          Vibrar ao salvar
+          <input
+            type="checkbox"
+            checked={vibrate}
+            onChange={(e) => {
+              toggle(e.target.checked);
+              localStorage.setItem(
+                "journal-vibration",
+                e.target.checked ? "1" : "0",
+              );
+              if (e.target.checked) navigator.vibrate(15);
+            }}
+          />
+        </label>
+      )}
+      {store.remembered && !store.protectedAccess && supportsPasskey() && (
+        <details>
+          <summary className="row">Proteger com chave de acesso</summary>
+          <p>
+            Confirme a senha do diário. O aparelho poderá pedir biometria ou PIN
+            duas vezes. Requer uma chave compatível com PRF. Guarde a senha para
+            recuperar o acesso.
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const secret = String(new FormData(form).get("secret"));
+              form.reset();
+              wait(true);
+              report("");
+              try {
+                await store.protectAccess(secret);
+                enabled();
+              } catch {
+                report(
+                  "Não foi possível ativar. Confira a senha e a compatibilidade da chave. O acesso salvo continua sem proteção adicional.",
+                );
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            <label>
+              Senha do diário
+              <input
+                name="secret"
+                type="password"
+                autoComplete="current-password"
+                required
+                disabled={busy}
+              />
+            </label>
+            <button className="row link" disabled={busy}>
+              {busy ? "Aguardando aparelho…" : "Ativar chave de acesso"}
+            </button>
+            {error && <p role="alert">{error}</p>}
+          </form>
+        </details>
+      )}
+    </>
+  );
+}
 function Preferences({
   data,
   store,
@@ -64,7 +146,12 @@ function Preferences({
   status,
   minutes,
   changeDelay,
-}: Props & { minutes: number; changeDelay: (n: number) => void }) {
+  enabled,
+}: Props & {
+  minutes: number;
+  enabled: () => void;
+  changeDelay: (n: number) => void;
+}) {
   const [file, setFile] = useState<File>(),
     [message, setMessage] = useState("");
   const taps = useRef<number[]>([]);
@@ -152,6 +239,7 @@ function Preferences({
       </section>
       <h3>Conta e privacidade</h3>
       <section>
+        <DeviceOptions store={store} enabled={enabled} />
         <button className="row link" onClick={lock}>
           <LockKeyhole />
           Bloquear diário
@@ -186,15 +274,19 @@ function Preferences({
         </label>
       </section>
       <p>
-        {store.remembered
-          ? "Acesso salvo neste aparelho. O diário abre sem senha, inclusive offline. O temporizador só vale para sessões sem acesso salvo. Bloquear diário remove o acesso salvo deste navegador."
-          : store.awaitingLogin
-            ? "Para salvar o acesso, conecte-se ao servidor. Até lá, o diário bloqueia " +
-              lockText(minutes) +
-              "."
-            : "Sessão temporária. O diário bloqueia " +
-              lockText(minutes) +
-              ". Para manter o acesso, entre com a opção de lembrar ativada."}
+        {store.protectedAccess
+          ? "Chave de acesso ativa. O diário pede confirmação ao reabrir ou " +
+            lockText(minutes) +
+            ". Bloquear diário remove o acesso salvo deste navegador."
+          : store.remembered
+            ? "Acesso salvo neste aparelho. O diário abre sem senha, inclusive offline. O temporizador só vale para sessões sem acesso salvo. Bloquear diário remove o acesso salvo deste navegador."
+            : store.awaitingLogin
+              ? "Para salvar o acesso, conecte-se ao servidor. Até lá, o diário bloqueia " +
+                lockText(minutes) +
+                "."
+              : "Sessão temporária. O diário bloqueia " +
+                lockText(minutes) +
+                ". Para manter o acesso, entre com a opção de lembrar ativada."}
       </p>
       <h3>Dados</h3>
       <section>
@@ -285,7 +377,28 @@ const tabs = [
   ["Segurança", BriefcaseMedical],
   ["Ajustes", Settings],
 ] as const;
-function App({ session, lock }: { session: Session; lock: () => void }) {
+function App({
+  session,
+  lock,
+  pause,
+}: {
+  session: Session;
+  lock: () => void;
+  pause: () => void;
+}) {
+  const [protectedAccess, protect] = useState(session.store.protectedAccess);
+  useEffect(() => {
+    function shortcut() {
+      if (!["#new", "#latest", "#search"].includes(location.hash)) return;
+      change(1);
+      search(location.hash === "#search");
+      if (location.hash === "#search")
+        history.replaceState(null, "", location.pathname);
+    }
+    shortcut();
+    window.addEventListener("hashchange", shortcut);
+    return () => window.removeEventListener("hashchange", shortcut);
+  }, []);
   const [minutes, delay] = useState(lockDelay);
   const [searching, search] = useState(false);
   const [tab, change] = useState(1),
@@ -356,6 +469,12 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
     try {
       await session.store.save(next);
       set(next);
+      try {
+        if (localStorage.getItem("journal-vibration") === "1")
+          navigator.vibrate?.(15);
+      } catch {
+        // Feedback is optional and cannot change the outcome of a write.
+      }
       report("Salvo neste aparelho");
       refresh((n) => n + 1);
       return true;
@@ -382,10 +501,10 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
       let active = true;
       const check = async () => {
         if (!document.hidden && !(await session.store.isCurrent()) && active)
-          lock();
+          pause();
       };
       channel.onmessage = async () => {
-        if (!(await session.store.isCurrent()) && active) lock();
+        if (!(await session.store.isCurrent()) && active) pause();
       };
       document.addEventListener("visibilitychange", check);
       window.addEventListener("pageshow", check);
@@ -396,24 +515,28 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
         window.removeEventListener("pageshow", check);
       };
     }
+  }, [remembered, session, pause]);
+  useEffect(() => {
+    if (remembered && !protectedAccess) return;
+    const expire = protectedAccess ? pause : lock;
     if (!minutes) {
       const hide = () => {
-        if (document.hidden) lock();
+        if (document.hidden) expire();
       };
       document.addEventListener("visibilitychange", hide);
-      window.addEventListener("pagehide", lock);
+      window.addEventListener("pagehide", expire);
       return () => {
         document.removeEventListener("visibilitychange", hide);
-        window.removeEventListener("pagehide", lock);
+        window.removeEventListener("pagehide", expire);
       };
     }
     let last = Date.now();
     function activity() {
-      if (Date.now() - last >= minutes * 60000) lock();
+      if (Date.now() - last >= minutes * 60000) expire();
       else last = Date.now();
     }
     function check() {
-      if (Date.now() - last >= minutes * 60000) lock();
+      if (Date.now() - last >= minutes * 60000) expire();
     }
     const timer = setInterval(check, 1000);
     const events = ["pointerdown", "keydown", "scroll", "input"];
@@ -426,7 +549,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
     };
-  }, [lock, session, remembered, minutes]);
+  }, [lock, pause, protectedAccess, remembered, minutes]);
   useEffect(() => {
     if (!data.settings?.detailed && (tab === 2 || tab === 3)) change(1);
   }, [data.settings?.detailed, tab]);
@@ -504,6 +627,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
             <Safety {...props} />,
             <Preferences
               {...props}
+              enabled={() => protect(true)}
               minutes={minutes}
               changeDelay={(n) => {
                 localStorage.setItem("journal-timeout", String(n));
@@ -517,12 +641,21 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
   );
 }
 function Login({ enter }: { enter: (s: Session) => void }) {
+  const [passkey, offer] = useState(false);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [remember, setRemember] = useState(true),
     [offline, setOffline] = useState(!navigator.onLine),
     [exists, setExists] = useState(false);
   useEffect(() => {
+    void hasPasskey()
+      .then((found) => {
+        if (found) {
+          offer(true);
+          setRemember(false);
+        }
+      })
+      .catch(() => {});
     hasLocal()
       .then(setExists)
       .catch(() => setError("O armazenamento do navegador está indisponível."));
@@ -560,6 +693,34 @@ function Login({ enter }: { enter: (s: Session) => void }) {
         <img width="92" src="/192.png" alt="" />
         <h1>Journal</h1>
         <p>PsychonautWiki</p>
+        {passkey && (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError("");
+              try {
+                enter(await unlockPasskey());
+              } catch {
+                setError(
+                  "Não foi possível desbloquear. Tente novamente ou use a senha.",
+                );
+                setBusy(false);
+                offer(await hasPasskey());
+              }
+            }}
+          >
+            Desbloquear com chave de acesso
+          </button>
+        )}
+        {passkey && remember && (
+          <p>
+            Entrar com senha e manter conectado substituirá a chave de acesso
+            pelo login automático.
+          </p>
+        )}
         <section>
           {!offline && (
             <label>
@@ -636,6 +797,7 @@ function Root() {
     needRefresh: [refresh],
     updateServiceWorker,
   } = useRegisterSW();
+  const pause = useCallback(() => set(undefined), []);
   const lock = useCallback(async () => {
     if (!session) return;
     setLoading(true);
@@ -662,7 +824,7 @@ function Root() {
           <img width="92" src="/192.png" alt="Journal" />
         </div>
       ) : session ? (
-        <App session={session} lock={lock} />
+        <App session={session} lock={lock} pause={pause} />
       ) : (
         <Login enter={set} />
       )}

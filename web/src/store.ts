@@ -1,3 +1,4 @@
+import { protect, reveal, type ProtectedDevice } from "./passkey.ts";
 import { unitSchema } from "./units.ts";
 import { nativeJournal } from "./native.ts";
 import { empty, reconcile, same } from "./reconcile.ts";
@@ -116,7 +117,7 @@ type Device = {
   key: CryptoKey;
   remote: CipherKey;
 };
-const devices: Table<Device, string> = db.table("devices");
+const devices: Table<Device | ProtectedDevice, string> = db.table("devices");
 
 async function forget(proof: string) {
   await db.transaction("rw", devices, async () => {
@@ -135,7 +136,7 @@ function encode(raw: Uint8Array) {
 }
 const random = (length: number) =>
   encode(crypto.getRandomValues(new Uint8Array(length)));
-async function derive(password: string, salt: string) {
+async function derive(password: string, salt: string, forWrapping = false) {
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(password),
@@ -147,7 +148,7 @@ async function derive(password: string, salt: string) {
     { name: "PBKDF2", hash: "SHA-256", salt: bytes(salt), iterations: 600000 },
     key,
     { name: "AES-GCM", length: 256 },
-    false,
+    forWrapping,
     ["encrypt", "decrypt"],
   );
 }
@@ -184,6 +185,8 @@ export interface JournalStore {
   backup: (data: Journal) => Promise<Sealed>;
   sync: () => Promise<Journal>;
   readonly remembered: boolean;
+  readonly protectedAccess: boolean;
+  protectAccess: (password: string) => Promise<void>;
   readonly awaitingLogin: boolean;
   isCurrent: () => Promise<boolean>;
   close: () => Promise<void>;
@@ -191,9 +194,40 @@ export interface JournalStore {
 export function unlock(email: string, password: string, remember = false) {
   return connect(email, password, remember);
 }
+export const hasPasskey = async () => {
+  const row = await devices.get("current");
+  return !!row && "encrypted" in row;
+};
+export async function unlockPasskey() {
+  const row = await devices.get("current");
+  if (!row || !("encrypted" in row)) throw Error();
+  const saved = await reveal(row);
+  const read = (raw: string) =>
+    crypto.subtle.importKey("raw", bytes(raw), "AES-GCM", false, [
+      "encrypt",
+      "decrypt",
+    ]);
+  try {
+    return await connect(
+      "",
+      "",
+      false,
+      {
+        id: "current",
+        proof: saved.proof,
+        key: await read(saved.local),
+        remote: { key: await read(saved.remote), salt: saved.salt },
+      },
+      row.proof,
+    );
+  } catch (error) {
+    if (error instanceof SessionExpired) await forget(row.proof);
+    throw error;
+  }
+}
 export async function resume() {
   const device = await devices.get("current");
-  if (!device) return;
+  if (!device || "encrypted" in device) return;
   try {
     return await connect("", "", false, device);
   } catch {
@@ -205,6 +239,7 @@ async function connect(
   password: string,
   remember: boolean,
   saved?: Device,
+  protectedId?: string,
 ) {
   const old = await vault.get("owner");
   if (saved && !old) throw new SessionExpired();
@@ -343,6 +378,39 @@ async function connect(
   const store: JournalStore = {
     backup: (next) => seal(next, key, salt),
     save: (next) => persist(state.parse(next)),
+    get protectedAccess() {
+      return !!protectedId;
+    },
+    async protectAccess(secret) {
+      if (!device || closed || protectedId) throw Error();
+      const local = await derive(secret, salt, true);
+      const row = await vault.get("owner");
+      if (!row) throw Error();
+      await open(row, local);
+      const remote =
+        salt === remoteCipher.salt
+          ? local
+          : await derive(secret, remoteCipher.salt, true);
+      const exportRaw = async (k: CryptoKey) =>
+        encode(new Uint8Array(await crypto.subtle.exportKey("raw", k)));
+      const wrapped = await protect(
+        JSON.stringify({
+          proof: device,
+          local: await exportRaw(local),
+          remote: await exportRaw(remote),
+          salt: remoteCipher.salt,
+        }),
+      );
+      await db.transaction("rw", devices, async () => {
+        if (closed || (await devices.get("current"))?.proof !== device)
+          throw Error();
+        await devices.put(wrapped);
+      });
+      protectedId = wrapped.proof;
+      const channel = new BroadcastChannel("journal-lock");
+      channel.postMessage("protected");
+      channel.close();
+    },
     get remembered() {
       return !!device;
     },
@@ -350,7 +418,8 @@ async function connect(
       return !!pending && !device && !token;
     },
     isCurrent: async () =>
-      !device || (await devices.get("current"))?.proof === device,
+      !device ||
+      (await devices.get("current"))?.proof === (protectedId ?? device),
     async close() {
       closed = true;
       password = "";
@@ -365,7 +434,7 @@ async function connect(
         }).catch(() => {});
       }
       token = "";
-      if (device) await forget(device);
+      if (device) await forget(protectedId ?? device);
     },
     async sync() {
       for (let attempt = 0; attempt < 4; attempt++) {

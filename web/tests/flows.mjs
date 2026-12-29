@@ -106,6 +106,12 @@ for (const engine of [chromium, webkit]) {
         await tap("Continuar");
         await expect(status).toContainText(/comum/i);
       }
+      if (!first) {
+        await expect(quantity).toHaveValue("");
+        await dialog.locator(".dose-history summary").click();
+        await tap("Copiar quantidade");
+        await expect(quantity).toHaveValue("10");
+      }
       await quantity.fill("10");
       await expect(status).toContainText(/leve/i);
       await tap("Próximo");
