@@ -77,6 +77,8 @@ export function reconcile(
     return result;
   }
   return {
+    sprays: options(base.sprays, local.sprays, remote.sprays),
+    units: options(base.units, local.units, remote.units),
     profiles: options(base.profiles, local.profiles, remote.profiles),
     settings: options(base.settings, local.settings, remote.settings),
     experiences: [...copies, ...experiences],

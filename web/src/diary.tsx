@@ -1,4 +1,8 @@
-import { useEffect, useState } from "react";
+import { ExperienceBands } from "./Tolerance";
+import { CatalogDetail } from "./pages";
+import { Welcome } from "./Extras";
+import { Location } from "./Location";
+import { useEffect, useState, useRef } from "react";
 import {
   CalendarDays,
   ChevronLeft,
@@ -8,7 +12,6 @@ import {
   BookOpen,
   Pencil,
   Clock3,
-  LocateFixed,
   MessageSquareText,
   ChevronRight,
 } from "lucide-react";
@@ -29,6 +32,7 @@ import {
   interactions,
   warnings,
   clean,
+  lookup,
 } from "./substances";
 
 function Strength({ level }: { level?: number }) {
@@ -72,9 +76,9 @@ function Editor({
   close: () => void;
 }) {
   const [draft, set] = useState(item);
-  const [locError, error] = useState(false);
+
   const events = draft.events ?? [];
-  function add(kind: "note" | "rating") {
+  function add(kind: "note" | "rating", overall = false) {
     const age = Date.now() - Date.parse(latest(draft));
     set({
       ...draft,
@@ -82,8 +86,9 @@ function Editor({
         ...events,
         {
           id: crypto.randomUUID(),
-          time:
-            age >= 0 && age < 12 * 3600000
+          time: overall
+            ? ""
+            : age >= 0 && age < 12 * 3600000
               ? local()
               : latest(draft).slice(0, 16),
           kind,
@@ -117,45 +122,10 @@ function Editor({
           />
         </section>
         <h3>Localização opcional</h3>
-        <section>
-          <label>
-            Local
-            <input
-              placeholder="Nome do local"
-              value={draft.location ?? ""}
-              onChange={(e) => set({ ...draft, location: e.target.value })}
-            />
-          </label>
-          <button
-            type="button"
-            className="row link"
-            onClick={() => {
-              if (draft.coordinates) {
-                set({ ...draft, coordinates: undefined });
-                return;
-              }
-              if (!navigator.geolocation) return error(true);
-              navigator.geolocation.getCurrentPosition(
-                ({ coords }) =>
-                  set((prev) => ({
-                    ...prev,
-                    coordinates: [coords.latitude, coords.longitude],
-                  })),
-                () => error(true),
-              );
-            }}
-          >
-            <LocateFixed size={18} />
-            {draft.coordinates
-              ? "Remover coordenadas"
-              : "Usar localização atual"}
-          </button>
-        </section>
-        {locError && (
-          <p role="alert">
-            Localização indisponível. Você pode digitar o local.
-          </p>
-        )}
+        <Location
+          place={draft}
+          onChange={(p) => set((prev) => ({ ...prev, ...p }))}
+        />
         <h3>Notas e avaliações com horário</h3>
         {events.map((n) => {
           const patch = (change: Partial<typeof n>) =>
@@ -165,15 +135,47 @@ function Editor({
             });
           return (
             <section key={n.id}>
-              <label>
-                Horário
-                <input
-                  required={n.kind === "note"}
-                  type="datetime-local"
-                  value={n.time.slice(0, 16)}
-                  onChange={(e) => patch({ time: e.target.value })}
-                />
-              </label>
+              {n.kind === "rating" && (
+                <label>
+                  Avaliação geral
+                  <input
+                    type="checkbox"
+                    checked={!n.time}
+                    disabled={
+                      !!n.time &&
+                      events.some((ev) => ev.kind === "rating" && !ev.time)
+                    }
+                    onChange={(e) =>
+                      patch({
+                        time: e.target.checked
+                          ? ""
+                          : latest(draft).slice(0, 16),
+                      })
+                    }
+                  />
+                </label>
+              )}
+              {(n.time || n.kind === "note") && (
+                <label>
+                  Horário
+                  <input
+                    required
+                    type="datetime-local"
+                    value={n.time.slice(0, 16)}
+                    onChange={(e) => patch({ time: e.target.value })}
+                  />
+                </label>
+              )}
+              {n.kind === "note" && (
+                <label>
+                  Cor da nota
+                  <input
+                    type="color"
+                    value={n.color ?? "#007aff"}
+                    onChange={(e) => patch({ color: e.target.value })}
+                  />
+                </label>
+              )}
               {n.kind === "note" ? (
                 <textarea
                   required
@@ -197,14 +199,31 @@ function Editor({
                   </select>
                 </label>
               )}
-              <label>
-                Exibir no gráfico
-                <input
-                  type="checkbox"
-                  checked={n.visible !== false}
-                  onChange={(e) => patch({ visible: e.target.checked })}
-                />
-              </label>
+              {n.kind === "rating" && (
+                <p>
+                  {new Map([
+                    ["−", "Sem efeito observado"],
+                    ["±", "Percepção incerta"],
+                    ["+", "Efeito perceptível"],
+                    ["++", "Efeito claramente identificável"],
+                    ["+++", "Experiência dominante"],
+                    [
+                      "++++",
+                      "Experiência excepcional, fora da escala de intensidade",
+                    ],
+                  ]).get(n.text)}
+                </p>
+              )}
+              {n.time && (
+                <label>
+                  Exibir no gráfico
+                  <input
+                    type="checkbox"
+                    checked={n.visible !== false}
+                    onChange={(e) => patch({ visible: e.target.checked })}
+                  />
+                </label>
+              )}
               <button
                 type="button"
                 className="red row"
@@ -223,26 +242,35 @@ function Editor({
         <button type="button" onClick={() => add("rating")}>
           <Plus size={20} /> Avaliação
         </button>
+        {!events.some((ev) => ev.kind === "rating" && !ev.time) && (
+          <button type="button" onClick={() => add("rating", true)}>
+            <Plus size={20} /> Avaliação geral
+          </button>
+        )}
         <button className="primary">Salvar experiência</button>
       </form>
     </Sheet>
   );
 }
 function Calendar({
-  items,
+  data,
   setDay,
   day,
 }: {
-  items: Experience[];
+  data: Props["data"];
   day: string;
   setDay: (day: string) => void;
 }) {
   const [month, set] = useState(
     () => new Date((day || local().slice(0, 10)).slice(0, 7) + "-01T12:00"),
   );
-  const days = new Set(
-    items.flatMap((e) => e.records.map((r) => r.time.slice(0, 10))),
-  );
+  const days = new Map<string, Set<string>>();
+  for (const e of data.experiences)
+    for (const r of e.records) {
+      const day = r.time.slice(0, 10);
+      if (!days.has(day)) days.set(day, new Set());
+      days.get(day)!.add(tint(data, r.substance));
+    }
   const current = month.getMonth();
   const move = (delta: number) =>
     set(new Date(month.getFullYear(), current + delta, 1, 12));
@@ -282,6 +310,11 @@ function Calendar({
                 onClick={() => setDay(key)}
               >
                 {i + 1}
+                <span className="date-colors">
+                  {[...(days.get(key) ?? [])].slice(0, 5).map((c) => (
+                    <i key={c} style={{ background: c }} />
+                  ))}
+                </span>
               </button>
             );
           },
@@ -302,10 +335,19 @@ export function Diary({
     [fav, favorite] = useState(false),
     [day, filter] = useState(""),
     [calendar, show] = useState(false);
+  const welcomeTaps = useRef<number[]>([]);
+  const [welcome, showWelcome] = useState(
+    () => !data.experiences.length && !localStorage.getItem("journal-welcome"),
+  );
   const [edit, editor] = useState(false),
     [entry, form] = useState<Intake | null>(),
     [limit, more] = useState(80);
+  const [profile, view] = useState(""),
+    [relativeList, changeTime] = useState(false),
+    [actions, reveal] = useState("");
+  const touch = useRef<[number, number]>([0, 0]);
   const [mode, setMode] = useState(0);
+  const [review, showReview] = useState(false);
   const [timeMenu, menu] = useState(false);
   const now = useMinute();
   useEffect(() => {
@@ -380,7 +422,25 @@ export function Diary({
   return (
     <>
       {item ? (
-        <article className="detail">
+        <article
+          className="detail"
+          onTouchStart={(e) => {
+            const t = e.touches[0];
+            touch.current = [t.clientX, t.clientY];
+          }}
+          onTouchEnd={(e) => {
+            const [x, y] = touch.current,
+              t = e.changedTouches[0];
+            if (
+              x < 28 &&
+              t.clientX - x > 85 &&
+              Math.abs(y - t.clientY) < 38 &&
+              !document.querySelector("dialog[open]") &&
+              !(e.target as Element).closest(".chart,.location-map")
+            )
+              go("");
+          }}
+        >
           <div className="tools detail-head">
             <button
               className="round"
@@ -448,52 +508,70 @@ export function Diary({
               <Star size={18} fill={item.favorite ? "currentColor" : "none"} />
             </button>
           </div>
-          <section className="experience">
-            <Timeline item={item} data={data} />
-            {item.records.map((r) => {
-              const a = parseAmount(r);
-              return (
-                <button
-                  className="row intake"
-                  key={r.id}
-                  onClick={() => form(r)}
-                  aria-label={"Editar registro de " + display(r.substance)}
-                >
-                  <span
-                    className="strip"
-                    style={{ background: tint(data, r.substance) }}
+          {[...Map.groupBy(item.records, (r) => r.consumer || "")]
+            .sort(([a], [b]) => Number(!!a) - Number(!!b))
+            .map(([person, records]) => (
+              <div key={person}>
+                {person && <h2>{person}</h2>}
+                <section className="experience">
+                  <Timeline
+                    item={{
+                      ...item,
+                      records,
+                      events: person ? [] : item.events,
+                    }}
+                    data={data}
                   />
-                  <span className="grow">
-                    <small>
-                      {timeText(r.time)}
-                      {r.endTime ? " – " + timeText(r.endTime) : ""}
-                    </small>
-                    <b>{display(r.substance)}</b>
-                    {r.consumer && <small>{r.consumer}</small>}
-                    <span className="amount">
-                      {a.value == null && r.amount ? r.amount : describe(a)}
-                    </span>
-                    {r.originalAmount && (
-                      <small>Original · {r.originalAmount}</small>
-                    )}
-                    {r.notes && <small>{r.notes}</small>}
-                  </span>
-                  <span className="meta">
-                    <span className="badge">
-                      {!info(r) &&
-                      !r.route &&
-                      data.profiles?.[r.substance]?.custom
-                        ? "personalizado"
-                        : routeLabel(r.route)}
-                    </span>
-                    {!data.settings?.hideDots && (
-                      <Strength level={dots(a, info(r)?.dose)} />
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </section>
+                  {records.map((r) => {
+                    const a = parseAmount(r);
+                    return (
+                      <button
+                        className="row intake"
+                        key={r.id}
+                        onClick={() => form(r)}
+                        aria-label={
+                          "Editar registro de " + display(r.substance)
+                        }
+                      >
+                        <span
+                          className="strip"
+                          style={{ background: tint(data, r.substance) }}
+                        />
+                        <span className="grow">
+                          <small>
+                            {timeText(r.time)}
+                            {r.endTime ? " – " + timeText(r.endTime) : ""}
+                          </small>
+                          <b>{display(r.substance)}</b>
+                          {r.consumer && <small>{r.consumer}</small>}
+                          <span className="amount">
+                            {a.value == null && r.amount
+                              ? r.amount
+                              : describe(a)}
+                          </span>
+                          {r.originalAmount && (
+                            <small>Original · {r.originalAmount}</small>
+                          )}
+                          {r.notes && <small>{r.notes}</small>}
+                        </span>
+                        <span className="meta">
+                          <span className="badge">
+                            {!info(r) &&
+                            !r.route &&
+                            data.profiles?.[r.substance]?.custom
+                              ? "personalizado"
+                              : routeLabel(r.route)}
+                          </span>
+                          {!data.settings?.hideDots && (
+                            <Strength level={dots(a, info(r)?.dose)} />
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </section>
+              </div>
+            ))}
           {!!total.length && (
             <>
               <h2>Dose acumulada</h2>
@@ -539,6 +617,67 @@ export function Diary({
               </section>
             </>
           )}
+          {data.settings?.detailed && !data.settings.hideTolerance && (
+            <ExperienceBands data={data} records={item.records} />
+          )}
+          {data.settings?.detailed && !data.settings.hideInfo && (
+            <>
+              <h2>Informações</h2>
+              <section>
+                {[
+                  ...new Set(item.records.map((r) => canonical(r.substance))),
+                ].map((n) => (
+                  <button key={n} className="row" onClick={() => view(n)}>
+                    <span
+                      className="strip"
+                      style={{ background: tint(data, n) }}
+                    />
+                    <span className="grow">{display(n)}</span>
+                    {arrow}
+                  </button>
+                ))}
+              </section>
+            </>
+          )}
+          {profile && (
+            <CatalogDetail
+              name={profile}
+              data={data}
+              commit={commit}
+              close={() => view("")}
+            />
+          )}
+          {data.settings?.detailed && (
+            <button onClick={() => showReview(true)}>Revisar interações</button>
+          )}
+          {review && (
+            <Sheet title="Interações" close={() => showReview(false)}>
+              <p>
+                O catálogo é incompleto. A ausência de alerta não indica
+                segurança.
+              </p>
+              {[
+                ...new Set(
+                  item.records
+                    .filter((r) => !r.consumer)
+                    .map((r) => canonical(r.substance)),
+                ),
+              ].map((n) => (
+                <section key={n} className="info">
+                  <b>{display(n)}</b>
+                  {Object.entries(lookup(n)?.interactions ?? {}).map(
+                    ([k, v]) =>
+                      v.length > 0 && (
+                        <p key={k}>
+                          {warnings[k as keyof typeof warnings]} ·{" "}
+                          {v.join(", ")}
+                        </p>
+                      ),
+                  )}
+                </section>
+              ))}
+            </Sheet>
+          )}
           <h2>Notas</h2>
           <section>
             <button className="row note" onClick={() => editor(true)}>
@@ -551,7 +690,7 @@ export function Diary({
                 <button key={n.id} className="row" onClick={() => editor(true)}>
                   <span>
                     <small>
-                      {n.time ? clock(n.time) : "Sem horário"} ·{" "}
+                      {n.time ? clock(n.time) : "Geral"} ·{" "}
                       {n.kind === "note" ? "Nota" : "Avaliação"}
                     </small>
                     {n.text}
@@ -562,10 +701,7 @@ export function Diary({
           {(item.location || item.coordinates) && (
             <>
               <h2>Localização</h2>
-              <section className="info">
-                {item.location}
-                <small>{item.coordinates?.join(", ")}</small>
-              </section>
+              <Location place={item} />
             </>
           )}
           <button
@@ -602,6 +738,14 @@ export function Diary({
             </button>
             <button
               className="round"
+              aria-label="Horários relativos"
+              aria-pressed={relativeList}
+              onClick={() => changeTime(!relativeList)}
+            >
+              <Clock3 size={19} />
+            </button>
+            <button
+              className="round"
               aria-label="Somente favoritos"
               aria-pressed={fav}
               onClick={() => favorite(!fav)}
@@ -622,7 +766,7 @@ export function Diary({
           )}
           {calendar && (
             <Calendar
-              items={data.experiences}
+              data={data}
               day={day}
               setDay={(v) => {
                 filter(v);
@@ -630,57 +774,156 @@ export function Diary({
               }}
             />
           )}
-          {!found.length && (
-            <div className="empty">
-              <BookOpen size={46} />
-              <h2>
-                {data.experiences.length
-                  ? "Nenhum resultado"
-                  : "Seu diário está vazio"}
-              </h2>
-              <p>
-                {data.experiences.length
-                  ? "Ajuste os filtros ou tente outra busca."
-                  : "Toque em + para adicionar o primeiro registro."}
-              </p>
-            </div>
+          {welcome && !data.experiences.length && !searching ? (
+            <Welcome
+              toggle={() => {
+                const now = Date.now();
+                welcomeTaps.current = [
+                  ...welcomeTaps.current.filter((v) => now - v < 1000),
+                  now,
+                ];
+                if (welcomeTaps.current.length === 3) {
+                  welcomeTaps.current = [];
+                  void commit({
+                    ...data,
+                    settings: {
+                      ...data.settings,
+                      detailed: !data.settings?.detailed,
+                    },
+                  });
+                }
+              }}
+              done={() => {
+                localStorage.setItem("journal-welcome", "1");
+                showWelcome(false);
+              }}
+            />
+          ) : (
+            !found.length && (
+              <div className="empty">
+                <BookOpen size={46} />
+                <h2>
+                  {data.experiences.length
+                    ? "Nenhum resultado"
+                    : "Seu diário está vazio"}
+                </h2>
+                <p>
+                  {data.experiences.length
+                    ? "Ajuste os filtros ou tente outra busca."
+                    : "Toque em + para adicionar o primeiro registro."}
+                </p>
+              </div>
+            )
           )}
           {found.slice(0, limit).map((e) => {
             const names = [
               ...new Set(e.records.map((r) => canonical(r.substance))),
             ];
-            const recent = now - Date.parse(latest(e)) < 12 * 3600000;
+            const people = [
+              ...new Set(e.records.map((r) => r.consumer).filter(Boolean)),
+            ];
+            const ratings = e.events?.filter((n) => n.kind === "rating") ?? [];
+            const rating =
+              ratings.find((n) => !n.time) ??
+              ratings.sort(
+                (a, b) =>
+                  ["−", "±", "+", "++", "+++", "++++"].indexOf(b.text) -
+                  ["−", "±", "+", "++", "+++", "++++"].indexOf(a.text),
+              )[0];
+            const recent =
+              relativeList || now - Date.parse(latest(e)) < 12 * 3600000;
             return (
-              <button
-                className="journal-row"
-                key={e.id}
-                onClick={() => go(e.id)}
-              >
-                <span className="strip">
-                  {names.map((n) => (
-                    <i key={n} style={{ background: tint(data, n) }} />
-                  ))}
-                </span>
-                <span className="grow">
-                  <b>{e.title || date(e.records[0].time)}</b>
-                  <span>{names.map(display).join(", ")}</span>
-                  <small>
-                    {recent
-                      ? relative(latest(e), now)
-                      : new Date(latest(e)).toLocaleDateString("pt-BR", {
-                          weekday: "short",
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
-                  </small>
-                </span>
-                {e.favorite && (
-                  <Star size={15} fill="#ffba00" stroke="#ffba00" />
+              <div className="swipe" key={e.id}>
+                <button
+                  className="journal-row"
+                  onTouchStart={(ev) => {
+                    const t = ev.touches[0];
+                    touch.current = [t.clientX, t.clientY];
+                  }}
+                  onTouchEnd={(ev) => {
+                    const t = ev.changedTouches[0],
+                      dx = t.clientX - touch.current[0];
+                    if (
+                      Math.abs(dx) > 50 &&
+                      Math.abs(t.clientY - touch.current[1]) < 35
+                    )
+                      reveal(dx < 0 ? e.id : "");
+                  }}
+                  onContextMenu={(ev) => {
+                    ev.preventDefault();
+                    reveal(e.id);
+                  }}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "ArrowLeft") reveal(e.id);
+                    if (ev.key === "Escape") reveal("");
+                  }}
+                  onClick={() => (actions ? reveal("") : go(e.id))}
+                >
+                  <span className="strip">
+                    {names.map((n) => (
+                      <i key={n} style={{ background: tint(data, n) }} />
+                    ))}
+                  </span>
+                  <span className="grow">
+                    <b>{e.title || date(e.records[0].time)}</b>
+                    <span>
+                      {names.map(display).join(", ")}{" "}
+                      {rating && <small>{rating.text}</small>}
+                    </span>
+                    {!!people.length && <small>Com {people.join(", ")}</small>}
+                    <small>
+                      {recent
+                        ? relative(latest(e), now)
+                        : new Date(latest(e)).toLocaleDateString("pt-BR", {
+                            weekday: "short",
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                      {e.location && " · " + e.location}
+                    </small>
+                  </span>
+                  {e.favorite && (
+                    <Star size={15} fill="#ffba00" stroke="#ffba00" />
+                  )}
+                  {e.notes && <MessageSquareText size={15} className="muted" />}
+                  {arrow}
+                </button>
+                {actions === e.id && (
+                  <div className="swipe-actions">
+                    <button
+                      aria-label="Alternar favorito"
+                      onClick={() => {
+                        void save({ ...e, favorite: !e.favorite });
+                        reveal("");
+                      }}
+                    >
+                      <Star />
+                    </button>
+                    <button
+                      aria-label="Excluir experiência"
+                      onClick={() => {
+                        if (
+                          confirm("Excluir experiência e todos os registros?")
+                        )
+                          void commit({
+                            ...data,
+                            experiences: data.experiences.filter(
+                              (x) => x !== e,
+                            ),
+                            deleted: {
+                              ...data.deleted,
+                              [e.id]: new Date().toISOString(),
+                            },
+                          });
+                        reveal("");
+                      }}
+                    >
+                      <Trash2 />
+                    </button>
+                  </div>
                 )}
-                {e.notes && <MessageSquareText size={15} className="muted" />}
-                {arrow}
-              </button>
+              </div>
             );
           })}
           {limit < found.length && (

@@ -1,3 +1,5 @@
+import { Sprays } from "./Sprays";
+import { Guides } from "./Guides";
 import { useState } from "react";
 import {
   Phone,
@@ -10,9 +12,11 @@ import {
 import { SearchBox, Sheet, arrow } from "./shared";
 import {
   catalog,
+  doseRanges,
   display,
   tint,
   canonical,
+  changeProfile,
   clean,
   routeLabel,
   phases,
@@ -95,11 +99,12 @@ export function matches(name: string, query: string) {
   );
 }
 export function Profile({
+  changed,
   data,
   commit,
   name,
   close,
-}: { name: string; close: () => void } & Props) {
+}: { changed?: () => void; name: string; close: () => void } & Props) {
   const [label, rename] = useState(name),
     [unit, setUnit] = useState(data.profiles?.[name]?.unit ?? ""),
     [color, setColor] = useState(tint(data, name)),
@@ -108,22 +113,43 @@ export function Profile({
     );
   const key = canonical(label),
     custom = !lookup(key);
+  const moving = name !== key;
+  const blocked =
+    !key ||
+    key === "__proto__" ||
+    (moving &&
+      (!custom ||
+        Object.keys(data.profiles ?? {}).some(
+          (n) =>
+            n !== name &&
+            !data.profiles?.[n].deleted &&
+            clean(n) === clean(key),
+        )));
   return (
     <Sheet title={name ? "Cor e unidade" : "Nova substância"} close={close}>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          if (blocked) return;
           if (
-            key &&
-            (await commit({
-              ...data,
+            moving &&
+            name &&
+            !confirm("Renomear também nos registros e unidades vinculados?")
+          )
+            return;
+          const next = moving && name ? changeProfile(data, name, key) : data;
+          if (
+            await commit({
+              ...next,
               profiles: {
-                ...data.profiles,
+                ...next.profiles,
                 [key]: { color, unit: unit.trim(), custom, description },
               },
-            }))
-          )
+            })
+          ) {
             close();
+            if (moving) changed?.();
+          }
         }}
       >
         <section>
@@ -132,7 +158,7 @@ export function Profile({
             <input
               aria-label="Nome personalizado"
               required
-              disabled={!!name}
+              disabled={!!name && !!lookup(name)}
               value={label}
               onChange={(e) => rename(e.target.value)}
             />
@@ -167,20 +193,33 @@ export function Profile({
             </button>
           ))}
         </section>
-        <button
-          disabled={
-            !key ||
-            (!name && (!custom || Object.hasOwn(data.profiles ?? {}, key)))
-          }
-          className="primary"
-        >
+        <button disabled={blocked} className="primary">
           Salvar
         </button>
+        {name && !lookup(name) && (
+          <button
+            type="button"
+            className="red"
+            onClick={async () => {
+              if (
+                confirm(
+                  "Excluir a substância do catálogo e arquivar suas unidades? O histórico será mantido.",
+                ) &&
+                (await commit(changeProfile(data, name, "")))
+              ) {
+                close();
+                changed?.();
+              }
+            }}
+          >
+            Excluir substância personalizada
+          </button>
+        )}
       </form>
     </Sheet>
   );
 }
-function CatalogDetail({
+export function CatalogDetail({
   name,
   data,
   commit,
@@ -201,6 +240,9 @@ function CatalogDetail({
   return (
     <Sheet title="Substância" close={close}>
       <h1>{display(name)}</h1>
+      {s && (
+        <small>{s.categories.map((c) => labels[c] ?? c).join(" · ")}</small>
+      )}
       <p>
         {[...new Set([name, ...(s?.commonNames ?? [])])]
           .filter((x) => x !== display(name))
@@ -231,6 +273,7 @@ function CatalogDetail({
           data={data}
           commit={commit}
           name={name}
+          changed={close}
           close={() => set(false)}
         />
       )}
@@ -240,6 +283,24 @@ function CatalogDetail({
           <section key={r.name} className="info">
             <b>{routeLabel(r.name)}</b>
             <Durations duration={r.duration} />
+            {r.dose && doseRanges(r.dose).length > 0 && (
+              <details>
+                <summary>Faixas do catálogo · {r.dose.units}</summary>
+                {doseRanges(r.dose).map((d) => (
+                  <div className="row" key={d.label}>
+                    {d.label}
+                    <small>
+                      {d.min == null
+                        ? "< " + fmt(d.max!)
+                        : d.max == null
+                          ? "≥ " + fmt(d.min)
+                          : fmt(d.min) + " – < " + fmt(d.max)}{" "}
+                      {r.dose?.units}
+                    </small>
+                  </div>
+                ))}
+              </details>
+            )}
           </section>
         ))
       ) : (
@@ -368,7 +429,7 @@ export function Substances({ data, commit }: Props) {
     </>
   );
 }
-export function Safety() {
+export function Safety(props: Props) {
   return (
     <>
       <h1>Segurança</h1>
@@ -408,7 +469,8 @@ export function Safety() {
           </p>
         </div>
       </section>
-      <h3>Fontes oficiais</h3>
+      <Sprays {...props} />
+      <Guides /> <h3>Fontes oficiais</h3>
       <section>
         <a
           className="row"

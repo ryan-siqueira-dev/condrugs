@@ -38,6 +38,7 @@ const native = z.object({
           z.object({
             time: millis,
             note: z.string(),
+            color: text,
             isPartOfTimeline: z.boolean().optional(),
           }),
         )
@@ -48,6 +49,12 @@ const native = z.object({
     .array(
       z.object({
         id: z.number(),
+        name: text,
+        substanceName: text,
+        administrationRoute: text,
+        note: text,
+        creationDate: millis.optional(),
+        isArchived: z.boolean().optional(),
         originalUnit: z.string(),
         unit: text,
         unitPlural: text,
@@ -102,6 +109,37 @@ export function nativeJournal(input: unknown): Journal {
       custom: true,
     };
   const customUnits = new Map(file.customUnits?.map((u) => [u.id, u]));
+  const units: NonNullable<Journal["units"]> = {};
+  const byUnit = new Map(
+    file.experiences
+      .flatMap((e) => e.ingestions)
+      .filter((r) => r.customUnitId != null)
+      .map((r) => [r.customUnitId, r]),
+  );
+  for (const u of file.customUnits ?? []) {
+    const r = byUnit.get(u.id);
+    const substanceName = u.substanceName ?? r?.substanceName;
+    if (!substanceName || !u.unit) continue;
+    units["ios-" + (u.creationDate ?? 0) + "-" + u.id] = {
+      name: u.name || u.unit,
+      substanceName,
+      administrationRoute: (
+        u.administrationRoute ??
+        r?.administrationRoute ??
+        ""
+      ).toLowerCase(),
+      creationDate: u.creationDate ?? 0,
+      unit: u.unit,
+      unitPlural: u.unitPlural ?? "",
+      originalUnit: u.originalUnit,
+      dose: u.dose ?? undefined,
+      isEstimate: u.isEstimate,
+      estimatedDoseStandardDeviation:
+        u.estimatedDoseStandardDeviation ?? undefined,
+      isArchived: !!u.isArchived,
+      note: u.note ?? "",
+    };
+  }
   const ids = new Set<string>();
   const experiences = file.experiences.map((e): Experience => {
     let id = "ios-" + e.creationDate;
@@ -180,6 +218,7 @@ export function nativeJournal(input: unknown): Journal {
           time: r.time == null ? "" : date(r.time),
           text:
             new Map([
+              ["minus", "−"],
               ["plus", "+"],
               ["twoPlus", "++"],
               ["threePlus", "+++"],
@@ -193,10 +232,18 @@ export function nativeJournal(input: unknown): Journal {
           time: date(n.time),
           text: n.note,
           visible: n.isPartOfTimeline,
+          color: palette[n.color?.toLowerCase() ?? ""],
           kind: "note" as const,
         })),
       ],
     };
   });
-  return { experiences, profiles, theme: "auto", favorites: [], deleted: {} };
+  return {
+    experiences,
+    units,
+    profiles,
+    theme: "auto",
+    favorites: [],
+    deleted: {},
+  };
 }

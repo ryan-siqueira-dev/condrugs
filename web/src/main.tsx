@@ -1,3 +1,4 @@
+import { Extras } from "./Extras";
 import {
   Suspense,
   lazy,
@@ -48,7 +49,22 @@ type Props = {
   lock: () => void;
   commit: (data: Journal) => Promise<boolean>;
 };
-function Preferences({ data, store, lock, commit, status }: Props) {
+function lockDelay() {
+  const v = localStorage.getItem("journal-timeout");
+  return v !== null && ["0", "5", "10", "30", "60"].includes(v) ? Number(v) : 5;
+}
+function lockText(minutes: number) {
+  return minutes ? "após " + minutes + " min sem uso" : "ao sair do aplicativo";
+}
+function Preferences({
+  data,
+  store,
+  lock,
+  commit,
+  status,
+  minutes,
+  changeDelay,
+}: Props & { minutes: number; changeDelay: (n: number) => void }) {
   const [file, setFile] = useState<File>(),
     [message, setMessage] = useState("");
   const taps = useRef<number[]>([]);
@@ -115,6 +131,8 @@ function Preferences({ data, store, lock, commit, status }: Props) {
             ["individual", "Mostrar registros separados"],
             ["independent", "Alturas independentes"],
             ["hideDots", "Ocultar pontos de dose"],
+            ["hideInfo", "Ocultar fichas na experiência"],
+            ["hideTolerance", "Ocultar tolerância na experiência"],
           ] as const
         ).map(([k, label]) => (
           <label key={k}>
@@ -139,6 +157,20 @@ function Preferences({ data, store, lock, commit, status }: Props) {
           Bloquear diário
         </button>
         <label>
+          Bloqueio temporário
+          <select
+            aria-label="Bloqueio temporário"
+            value={minutes}
+            onChange={(e) => changeDelay(+e.target.value)}
+          >
+            {[0, 5, 10, 30, 60].map((v) => (
+              <option key={v} value={v}>
+                {v ? v + " min" : "Ao sair"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           <SunMoon />
           Aparência
           <select
@@ -155,10 +187,14 @@ function Preferences({ data, store, lock, commit, status }: Props) {
       </section>
       <p>
         {store.remembered
-          ? "Acesso salvo neste aparelho. O diário abre sem senha, inclusive offline. Bloquear diário remove o acesso salvo deste navegador."
+          ? "Acesso salvo neste aparelho. O diário abre sem senha, inclusive offline. O temporizador só vale para sessões sem acesso salvo. Bloquear diário remove o acesso salvo deste navegador."
           : store.awaitingLogin
-            ? "Para salvar o acesso, ligue o PC e conecte o Tailscale. Até lá, o diário bloqueia após cinco minutos sem uso."
-            : "Sessão temporária. O diário bloqueia após cinco minutos sem uso. Para manter o acesso, entre com a opção de lembrar ativada."}
+            ? "Para salvar o acesso, ligue o PC e conecte o Tailscale. Até lá, o diário bloqueia " +
+              lockText(minutes) +
+              "."
+            : "Sessão temporária. O diário bloqueia " +
+              lockText(minutes) +
+              ". Para manter o acesso, entre com a opção de lembrar ativada."}
       </p>
       <h3>Dados</h3>
       <section>
@@ -191,6 +227,7 @@ function Preferences({ data, store, lock, commit, status }: Props) {
         Tailscale para sincronizar. Antes de limpar os dados do site, confira a
         sincronização e exporte um backup. Guarde sua senha em local seguro.
       </p>
+      <Extras data={data} commit={commit} toggle={toggleEye} />{" "}
       <h3>Aplicativo</h3>
       <section>
         <div className="row">
@@ -248,6 +285,7 @@ const tabs = [
   ["Ajustes", Settings],
 ] as const;
 function App({ session, lock }: { session: Session; lock: () => void }) {
+  const [minutes, delay] = useState(lockDelay);
   const [searching, search] = useState(false);
   const [tab, change] = useState(1),
     [data, set] = useState(session.data);
@@ -294,7 +332,13 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
     }
     const initial = setTimeout(sync, 100);
     const timer = setInterval(sync, 10000);
-    const events = ["online", "offline", "pageshow", "focus"];
+    const events = [
+      "online",
+      "offline",
+      "pageshow",
+      "focus",
+      "journal-sheet-closed",
+    ];
     for (const name of events) window.addEventListener(name, sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
@@ -351,13 +395,24 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
         window.removeEventListener("pageshow", check);
       };
     }
+    if (!minutes) {
+      const hide = () => {
+        if (document.hidden) lock();
+      };
+      document.addEventListener("visibilitychange", hide);
+      window.addEventListener("pagehide", lock);
+      return () => {
+        document.removeEventListener("visibilitychange", hide);
+        window.removeEventListener("pagehide", lock);
+      };
+    }
     let last = Date.now();
     function activity() {
-      if (Date.now() - last >= 300000) lock();
+      if (Date.now() - last >= minutes * 60000) lock();
       else last = Date.now();
     }
     function check() {
-      if (Date.now() - last >= 300000) lock();
+      if (Date.now() - last >= minutes * 60000) lock();
     }
     const timer = setInterval(check, 1000);
     const events = ["pointerdown", "keydown", "scroll", "input"];
@@ -370,7 +425,7 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
     };
-  }, [lock, session, remembered]);
+  }, [lock, session, remembered, minutes]);
   useEffect(() => {
     if (!data.settings?.detailed && (tab === 2 || tab === 3)) change(1);
   }, [data.settings?.detailed, tab]);
@@ -445,8 +500,15 @@ function App({ session, lock }: { session: Session; lock: () => void }) {
               endSearch={() => search(false)}
             />,
             <Substances {...props} />,
-            <Safety />,
-            <Preferences {...props} />,
+            <Safety {...props} />,
+            <Preferences
+              {...props}
+              minutes={minutes}
+              changeDelay={(n) => {
+                localStorage.setItem("journal-timeout", String(n));
+                delay(n);
+              }}
+            />,
           ][tab]
         }
       </main>
@@ -537,7 +599,9 @@ function Login({ enter }: { enter: (s: Session) => void }) {
           <small id="login-note">
             {remember
               ? "Após sincronizar, quem usar este aparelho desbloqueado poderá abrir o diário sem senha, inclusive offline."
-              : "O diário pedirá a senha ao reabrir ou após cinco minutos sem uso."}
+              : "O diário pedirá a senha ao reabrir ou " +
+                lockText(lockDelay()) +
+                "."}
           </small>
         )}
         <button className="primary" disabled={busy || (offline && !exists)}>

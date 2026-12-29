@@ -1,3 +1,4 @@
+import { unitSchema } from "./units.ts";
 import { nativeJournal } from "./native.ts";
 import { empty, reconcile, same } from "./reconcile.ts";
 import Dexie, { type Table } from "dexie";
@@ -37,6 +38,10 @@ const experience = z.object({
         time: when.or(z.literal("")),
         text,
         kind: z.enum(["note", "rating"]),
+        color: z
+          .string()
+          .regex(/^#[0-9a-f]{6}$/i)
+          .optional(),
         visible: z.boolean().optional(),
       }),
     )
@@ -52,10 +57,25 @@ const state = z.object({
       detailed: z.boolean(),
       individual: z.boolean(),
       independent: z.boolean(),
+      preferredSpray: text.optional(),
+      hideInfo: z.boolean(),
+      hideTolerance: z.boolean(),
       hideDots: z.boolean(),
     })
     .partial()
     .optional(),
+  sprays: z
+    .record(
+      id,
+      z.object({
+        name: text,
+        contentInMl: z.number().positive(),
+        numSprays: z.number().positive(),
+        deleted: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  units: z.record(id, unitSchema).optional(),
   profiles: z
     .record(
       text,
@@ -63,6 +83,7 @@ const state = z.object({
         color: text.regex(/^#[0-9a-f]{6}$/i).optional(),
         unit: text.optional(),
         description: text.optional(),
+        deleted: z.boolean().optional(),
         custom: z.boolean().optional(),
       }),
     )
@@ -300,7 +321,7 @@ async function connect(
       if (closed) throw Error();
       const headers: Record<string, string> = {
         "X-Journal": "1",
-        "X-Journal-Schema": "3",
+        "X-Journal-Schema": "4",
         Authorization: "Bearer " + token,
       };
       if (body) headers["Content-Type"] = "application/json";
@@ -312,6 +333,8 @@ async function connect(
         body,
         signal: AbortSignal.timeout(8000),
       });
+      if (response.status === 426)
+        throw Error("O diário precisa de uma atualização para sincronizar.");
       if (response.status !== 401) return response;
       token = "";
     }
@@ -467,6 +490,8 @@ export function merge(current: Journal, incoming: Journal) {
   });
   return {
     ...current,
+    sprays: { ...incoming.sprays, ...current.sprays },
+    units: { ...incoming.units, ...current.units },
     profiles: { ...incoming.profiles, ...current.profiles },
     settings: current.settings ?? incoming.settings,
     experiences: [...current.experiences, ...fresh],

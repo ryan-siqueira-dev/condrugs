@@ -1,5 +1,7 @@
+import { Bands, Temporary } from "./Tolerance";
+import { windows, type Sample } from "./intervals";
 import { useState } from "react";
-import { CalendarDays, ChartColumn, ChevronLeft, Activity } from "lucide-react";
+import { CalendarDays, ChartColumn, Activity } from "lucide-react";
 import {
   BarChart,
   Bar,
@@ -12,9 +14,9 @@ import {
 import { local, arrow, date, Sheet } from "./shared";
 import {
   canonical,
+  experienceShares,
   display,
   tint,
-  lookup,
   parseAmount,
   describe,
   fmt,
@@ -22,9 +24,17 @@ import {
 } from "./substances";
 import type { Intake, Journal } from "./store";
 
-const periods = ["14 d", "8 sem.", "26 sem.", "12 meses", "Anos"];
-const length = [14, 8, 26, 12, 5];
-function buckets(period: number, until: string) {
+const periods = [
+  "14 d",
+  "8 sem.",
+  "26 sem.",
+  "12 meses",
+  "Anos",
+  "30 d",
+  "90 d",
+];
+const length = [14, 8, 26, 12, 5, 30, 90];
+function buckets(period: number, until: string, years: number) {
   const end = new Date(until + "T12:00");
   const month = period === 3,
     year = period === 4,
@@ -32,9 +42,10 @@ function buckets(period: number, until: string) {
   if (year) end.setMonth(0, 1);
   if (month) end.setDate(1);
   if (week) end.setDate(end.getDate() - ((end.getDay() + 6) % 7));
-  return Array.from({ length: length[period] }, (_, i) => {
+  const count = year ? years : length[period];
+  return Array.from({ length: count }, (_, i) => {
     const d = new Date(end),
-      offset = i - length[period] + 1;
+      offset = i - count + 1;
     if (year) d.setFullYear(d.getFullYear() + offset);
     else if (month) d.setMonth(d.getMonth() + offset);
     else d.setDate(d.getDate() + offset * (week ? 7 : 1));
@@ -51,6 +62,7 @@ function buckets(period: number, until: string) {
   });
 }
 export default function Stats({ data }: { data: Journal }) {
+  const [temp, preview] = useState<Sample[]>([]);
   const [period, choose] = useState(3),
     [mode, set] = useState(1),
     [until, change] = useState(local().slice(0, 10));
@@ -58,7 +70,16 @@ export default function Stats({ data }: { data: Journal }) {
     [filter, select] = useState(""),
     [unit, setUnit] = useState(""),
     [detail, show] = useState("");
-  const rows = buckets(period, until),
+  const endYear = Number(until.slice(0, 4));
+  const firstYear = data.experiences.reduce(
+    (y, e) => Math.min(y, Number(e.records[0].time.slice(0, 4))),
+    endYear,
+  );
+  const rows = buckets(
+      period,
+      until,
+      mode === 3 ? 5 : Math.max(5, endYear - firstYear + 1),
+    ),
     start = rows[0].day;
   const all = data.experiences.flatMap((e) =>
     e.records.filter((r) => !r.consumer),
@@ -79,21 +100,25 @@ export default function Stats({ data }: { data: Journal }) {
   const label = ["experiências", "administrações", currentUnit ?? "", "dias"][
     mode
   ];
+  const countLabel = (v: number) =>
+    v === 1
+      ? ["experiência", "administração", currentUnit ?? "", "dia"][mode]
+      : label;
   const series = new Map<string, string>();
+  let total = 0;
   function add(name: string, r: Intake, v: number) {
     const bucket = rows.findLast((row) => row.day <= r.time);
     if (!bucket || r.time.slice(0, 10) > until) return;
     if (!series.has(name)) series.set(name, "s" + series.size);
     const key = series.get(name)!;
     bucket.values[key] = (bucket.values[key] ?? 0) + v;
-    rank.set(name, (rank.get(name) ?? 0) + v);
+    total += v;
+    rank.set(name, (rank.get(name) ?? 0) + (mode === 0 ? 1 : v));
   }
   if (mode === 0) {
     for (const e of data.experiences) {
-      const r = e.records.find(
-        (r) => !r.consumer && (!active || canonical(r.substance) === active),
-      );
-      if (r) add(canonical(r.substance), r, 1);
+      for (const { name, weight } of experienceShares(e.records, active))
+        add(name, e.records[0], weight);
     }
   } else if (mode === 1 || mode === 2) {
     for (const r of records) {
@@ -102,35 +127,14 @@ export default function Stats({ data }: { data: Journal }) {
       add(canonical(r.substance), r, mode === 2 ? a.value! : 1);
     }
   }
-  const days = new Map<string, number[]>();
-  if (mode === 3) {
-    const startMs = Date.parse(start),
-      endMs = Date.parse(until);
-    for (const r of selected) {
-      const name = canonical(r.substance);
-      const t = lookup(name)?.tolerance;
-      const half = t?.halfToleranceInHours ?? 0,
-        zero = t?.zeroToleranceInHours ?? 0;
-      const from = Date.parse(r.time.slice(0, 10)),
-        duration = Math.max(half, zero);
-      if (duration <= 24 || from > endMs || from + duration * 3600000 < startMs)
-        continue;
-      const levels =
-        days.get(name) ??
-        Array(Math.round((endMs - startMs) / 86400000) + 1).fill(0);
-      for (
-        let i = Math.max(0, (from - startMs) / 86400000);
-        i < levels.length;
-        i++
-      ) {
-        const hours = (i * 86400000 + startMs - from) / 3600000;
-        if (hours >= duration) break;
-        levels[i] = Math.max(levels[i], half > 24 && hours < half ? 1 : 0.5);
-      }
-      days.set(name, levels);
-      rank.set(name, levels.filter((v) => v > 0).length);
-    }
-  }
+  const result = windows(
+    mode === 3
+      ? [...selected, ...temp.filter((r) => !active || r.substance === active)]
+      : [],
+    start,
+    until,
+  );
+  for (const [name, levels] of result.days) rank.set(name, levels);
   const ranking = [...rank].sort((a, b) => b[1] - a[1]);
   const history = records
     .filter((r) => canonical(r.substance) === detail)
@@ -157,13 +161,13 @@ export default function Stats({ data }: { data: Journal }) {
       </div>
       <div className="tools">
         <div className="segmented">
-          {periods.map((n, i) => (
+          {[0, 5, 1, 2, 6, 3, 4].map((i) => (
             <button
               key={i}
               aria-pressed={i === period}
               onClick={() => choose(i)}
             >
-              {n}
+              {periods[i]}
             </button>
           ))}
         </div>
@@ -198,26 +202,23 @@ export default function Stats({ data }: { data: Journal }) {
       )}
       {mode === 3 ? (
         <>
-          <h2>Tolerância estimada</h2>
-          {[...days].map(([name, values]) => (
-            <div key={name} className="tolerance">
-              <small>{display(name)}</small>
-              <div>
-                {values.map((v, i) => (
-                  <i
-                    key={i}
-                    style={{ background: tint(data, name), opacity: v }}
-                  />
-                ))}
-              </div>
-            </div>
+          <Bands data={data} start={start} until={until} result={result} />
+          <Temporary
+            start={start}
+            until={until}
+            add={(r) => {
+              select("");
+              preview([...temp, r]);
+            }}
+          />
+          {temp.map((r, i) => (
+            <button
+              key={i}
+              onClick={() => preview(temp.filter((_, j) => j !== i))}
+            >
+              {display(r.substance)} · {date(r.time + "T12:00")} ×
+            </button>
           ))}
-          <p>
-            Janelas do catálogo entre {date(start + "T12:00")} e{" "}
-            {date(until + "T12:00")}. A faixa clara representa o período
-            residual. Substâncias sem intervalos disponíveis não aparecem. A
-            estimativa não mede tolerância individual.
-          </p>
         </>
       ) : (
         <div className="stats-plot">
@@ -265,6 +266,33 @@ export default function Stats({ data }: { data: Journal }) {
           </ResponsiveContainer>
         </div>
       )}
+      {mode !== 3 && ranking.length > 0 && (
+        <section className="info">
+          <small>Total no período</small>
+          <b>
+            {fmt(mode === 0 ? Math.round(total) : total)}{" "}
+            {countLabel(mode === 0 ? Math.round(total) : total)}
+          </b>
+          {(mode === 0 || mode === 1) && (
+            <>
+              <h3>Mais registradas</h3>
+              {ranking.slice(0, 3).map(([n, v]) => (
+                <button className="leader" key={n} onClick={() => show(n)}>
+                  <span>
+                    {display(n)} · {v}
+                  </span>
+                  <i
+                    style={{
+                      width: (100 * v) / ranking[0][1] + "%",
+                      background: tint(data, n),
+                    }}
+                  />
+                </button>
+              ))}
+            </>
+          )}
+        </section>
+      )}
       <div className="tools">
         <small>
           {mode === 3
@@ -306,7 +334,7 @@ export default function Stats({ data }: { data: Journal }) {
           <span className="strip" style={{ background: tint(data, name) }} />
           <b className="grow">{display(name)}</b>
           <span>
-            {fmt(v)} {label}
+            {fmt(v)} {countLabel(v)}
           </span>
           {arrow}
         </button>
@@ -319,7 +347,9 @@ export default function Stats({ data }: { data: Journal }) {
       )}
       {mode === 0 && (
         <p>
-          Cada experiência conta uma vez, pela primeira substância do filtro.
+          Cada experiência conta uma vez. A barra divide seu peso entre as
+          substâncias distintas. A lista conta uma ocorrência para cada uma
+          delas.
         </p>
       )}
       {mode === 2 && (
@@ -337,6 +367,15 @@ export default function Stats({ data }: { data: Journal }) {
             }}
           >
             Filtrar por esta substância
+          </button>
+          <button
+            onClick={() => {
+              select(detail);
+              set(2);
+              show("");
+            }}
+          >
+            Ver gráfico de dosagem
           </button>
           <section>
             {history.map((r, i) => (

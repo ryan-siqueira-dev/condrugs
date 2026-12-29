@@ -1,12 +1,18 @@
+import { Location, type Place } from "./Location";
+import { Units } from "./Units";
+import { convert } from "./units";
+
 import { useState } from "react";
 import { ChevronLeft, Plus, Check, Star, TriangleAlert } from "lucide-react";
 import { DoseCard } from "./DoseCard";
 import { Sheet, local, arrow, date } from "./shared";
 import {
   canonical,
+  describe,
   closest,
   display,
-  interactions,
+  entryAlerts,
+  levels,
   lookup,
   parseAmount,
   routeKey,
@@ -36,10 +42,21 @@ export function Entry({
   done: (id: string) => void;
   close: () => void;
 }) {
+  const [notice, review] = useState<"risks" | "interactions">();
   const [step, go] = useState(record ? 2 : 0);
   const [name, choose] = useState(record ? canonical(record.substance) : "");
   const [query, search] = useState("");
   const [route, via] = useState(record ? routeKey(record.route) : "");
+  const [place, setPlace] = useState<Place>({});
+  const [unitId, pickUnit] = useState(""),
+    [manage, setManage] = useState(false);
+  const available = Object.entries(data.units ?? {}).filter(
+    ([, u]) =>
+      !u.isArchived &&
+      canonical(u.substanceName) === name &&
+      routeKey(u.administrationRoute) === route,
+  );
+  const custom = available.find(([id]) => id === unitId)?.[1];
   const initial = record && parseAmount(record);
   const [amount, setAmount] = useState(initial?.value?.toString() ?? "");
   const [unit, setUnit] = useState(initial?.unit ?? "");
@@ -76,8 +93,27 @@ export function Entry({
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 15)
     .flatMap((e) => e.records.map((r) => canonical(r.substance)));
+  const shortcuts = new Map<string, Intake>();
+  if (step === 0 && !query && !record) {
+    for (const r of data.experiences
+      .flatMap((e) => e.records)
+      .filter((r) => !r.consumer && !r.originalAmount)
+      .sort((a, b) => b.time.localeCompare(a.time))) {
+      const key = JSON.stringify([r.substance, r.route, r.unit]);
+      if (!shortcuts.has(key) && !data.profiles?.[r.substance]?.deleted)
+        shortcuts.set(key, r);
+      if (shortcuts.size === 8) break;
+    }
+  }
   const names = [
-    ...new Set([...data.favorites, ...recent, ...namesInCatalog(data)]),
+    ...new Set([
+      ...data.favorites,
+      ...recent,
+      ...Object.values(data.units ?? {})
+        .filter((u) => !u.isArchived)
+        .map((u) => canonical(u.substanceName)),
+      ...namesInCatalog(data),
+    ]),
   ].filter((n) => matches(n, query));
   const parse = (v: string) => Number(v.trim().replace(",", "."));
   const valid = (v: string) =>
@@ -113,18 +149,30 @@ export function Entry({
         : end || undefined,
     consumer: person.trim() || undefined,
   };
+  if (custom)
+    Object.assign(
+      current,
+      convert(
+        custom,
+        amount && valid(amount) ? parse(amount) : undefined,
+        estimate,
+        valid(deviation) ? parse(deviation) : undefined,
+      ),
+    );
   const records = [
     ...(owner?.records ?? []).filter((r) => r.id !== current.id),
     current,
   ];
-  const alerts = interactions(records).filter(
-    (p) => p.a === name || p.b === name,
-  );
-  function select(n: string) {
+  const alerts =
+    step === 3 ? entryAlerts(current, owner, data.experiences) : [];
+  function select(n: string, shortcut = false) {
+    if (!shortcut && data.settings?.detailed && lookup(n))
+      review(lookup(n)?.saferUse?.length ? "risks" : "interactions");
     if (n === name) {
       go(1);
       return;
     }
+    pickUnit("");
     setAmount("");
     estimateDose(false);
     setDeviation("");
@@ -141,12 +189,17 @@ export function Entry({
     go(1);
   }
   async function save() {
-    if (busy || !time || (end && end <= time)) return;
+    if (busy || badDose || !time || (end && end <= time)) return;
     saveBusy(true);
     try {
       const id = owner?.id ?? crypto.randomUUID();
       const item: Experience = {
-        ...(owner ?? { title: title.trim(), favorite: false, notes: "" }),
+        ...(owner ?? {
+          ...place,
+          title: title.trim(),
+          favorite: false,
+          notes: "",
+        }),
         id,
         updatedAt: new Date().toISOString(),
         records: records
@@ -160,8 +213,9 @@ export function Entry({
         [name]: {
           ...data.profiles?.[name],
           color,
+          deleted: undefined,
           custom: !entry,
-          unit: unit.trim(),
+          unit: current.unit,
         },
       };
       if (
@@ -178,13 +232,68 @@ export function Entry({
   }
   const badDose =
     amount &&
-    (!valid(amount) ||
+    ((current.value != null && !Number.isFinite(current.value)) ||
+      (current.deviation != null && !Number.isFinite(current.deviation)) ||
+      !valid(amount) ||
       !unit.trim() ||
       (estimate && deviation && !valid(deviation)));
   function back() {
     go(step - 1);
     fail("");
   }
+  if (notice && entry)
+    return (
+      <Sheet
+        key={notice}
+        title={notice === "risks" ? "Redução de danos" : "Interações"}
+        close={close}
+      >
+        <button
+          onClick={() => {
+            if (notice === "interactions" && entry.saferUse?.length)
+              review("risks");
+            else {
+              review(undefined);
+              go(0);
+            }
+          }}
+        >
+          <ChevronLeft /> Voltar
+        </button>
+        <h1>{display(name)}</h1>
+        <p>Catálogo histórico · conteúdo em inglês</p>
+        {notice === "risks" ? (
+          entry.saferUse?.map((v, i) => (
+            <section key={i} lang="en" className="info">
+              {v}
+            </section>
+          ))
+        ) : (
+          <>
+            {levels.map((k) =>
+              entry.interactions?.[k]?.length ? (
+                <section className="info" key={k}>
+                  <b>{warnings[k]}</b>
+                  <p>{entry.interactions[k].join(", ")}</p>
+                </section>
+              ) : null,
+            )}
+            <p>
+              O catálogo é incompleto. A ausência de alerta não indica
+              segurança.
+            </p>
+          </>
+        )}
+        <button
+          className="primary"
+          onClick={() =>
+            review(notice === "risks" ? "interactions" : undefined)
+          }
+        >
+          {notice === "risks" ? "Ver interações" : "Escolher via"}
+        </button>
+      </Sheet>
+    );
   if (step === 2)
     return (
       <Sheet
@@ -218,8 +327,35 @@ export function Entry({
           <h3>
             {display(name)} · {routeLabel(route)}
           </h3>
+          {available.length > 0 && (
+            <section>
+              <label>
+                Medida
+                <select
+                  aria-label="Medida"
+                  value={unitId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    pickUnit(id);
+                    setAmount("");
+                    setDeviation("");
+                    estimateDose(false);
+                    setUnit(data.units?.[id]?.unit ?? roa?.dose?.units ?? "");
+                  }}
+                >
+                  <option value="">Direta</option>
+                  {available.map(([id, u]) => (
+                    <option key={id} value={id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </section>
+          )}
           <DoseCard
-            scale={roa?.dose}
+            custom={!!custom}
+            scale={custom ? undefined : roa?.dose}
             amount={amount}
             value={valid(amount) ? current.value : undefined}
             setAmount={setAmount}
@@ -230,6 +366,26 @@ export function Entry({
             deviation={deviation}
             setDeviation={setDeviation}
           />
+          {custom && (
+            <p>
+              {custom.note} · {describe(parseAmount(current))}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (custom) {
+                pickUnit("");
+                setAmount("");
+                setUnit(roa?.dose?.units ?? "");
+                setDeviation("");
+                estimateDose(false);
+              }
+              setManage(true);
+            }}
+          >
+            Unidades personalizadas
+          </button>
           {error && badDose && (
             <p role="alert" className="red">
               {error}
@@ -245,6 +401,15 @@ export function Entry({
             </p>
           )}
         </form>
+        {manage && (
+          <Units
+            data={data}
+            commit={commit}
+            substance={name}
+            route={route}
+            close={() => setManage(false)}
+          />
+        )}
       </Sheet>
     );
 
@@ -272,6 +437,38 @@ export function Entry({
               onChange={(e) => search(e.target.value)}
             />
           </label>
+          {shortcuts.size > 0 && (
+            <details>
+              <summary className="row">Registros recentes</summary>
+              <section>
+                {[...shortcuts].map(([key, r]) => (
+                  <button
+                    className="row"
+                    key={key}
+                    onClick={() => {
+                      select(canonical(r.substance), true);
+                      via(routeKey(r.route));
+                      setAmount("");
+                      setUnit(parseAmount(r).unit);
+                      go(2);
+                    }}
+                  >
+                    <span
+                      className="strip"
+                      style={{ background: tint(data, r.substance) }}
+                    />
+                    <span className="grow">
+                      {display(r.substance)}
+                      <small>
+                        {routeLabel(r.route)} · {parseAmount(r).unit}
+                      </small>
+                    </span>
+                    {arrow}
+                  </button>
+                ))}
+              </section>
+            </details>
+          )}
           {query.trim() && !lookup(query) && !names.includes(query.trim()) && (
             <button className="row link" onClick={() => select(query.trim())}>
               <Plus />
@@ -300,6 +497,21 @@ export function Entry({
           <h1>{display(name)}</h1>
           {step === 1 ? (
             <>
+              {entry && (
+                <details className="info">
+                  <summary>Riscos e interações do catálogo</summary>
+                  {entry.generalRisks && <p>{entry.generalRisks}</p>}
+                  {levels.map((k) =>
+                    entry.interactions?.[k]?.length ? (
+                      <p key={k}>
+                        <b>{warnings[k]}</b> ·{" "}
+                        {entry.interactions[k].join(", ")}
+                      </p>
+                    ) : null,
+                  )}
+                  <p>A ausência de alerta não indica segurança.</p>
+                </details>
+              )}
               <h3>Via de administração</h3>
               <section>
                 <label>
@@ -308,6 +520,16 @@ export function Entry({
                     aria-label="Via"
                     value={route}
                     onChange={(e) => {
+                      if (unitId) {
+                        pickUnit("");
+                        setAmount("");
+                        setDeviation("");
+                        estimateDose(false);
+                        setUnit(
+                          entry?.roas.find((r) => r.name === e.target.value)
+                            ?.dose?.units ?? "",
+                        );
+                      }
                       via(e.target.value);
                       if (!amount)
                         setUnit(
@@ -393,6 +615,15 @@ export function Entry({
                   )}
                 </>
               )}
+              {!owner && (
+                <>
+                  <h3>Localização opcional</h3>
+                  <Location
+                    place={place}
+                    onChange={(p) => setPlace((prev) => ({ ...prev, ...p }))}
+                  />
+                </>
+              )}
               {(data.settings?.detailed || !!person) && (
                 <section>
                   <label>
@@ -455,13 +686,16 @@ export function Entry({
                   </button>
                 ))}
               </section>
+              {alerts.length > 0 && (
+                <h3>Nesta experiência e nas 48 horas anteriores</h3>
+              )}
               {alerts.map((p) => (
-                <p key={p.a + p.b} className="red">
+                <p key={JSON.stringify([p.a, p.b])} className="red">
                   <TriangleAlert size={15} /> Interação no catálogo ·{" "}
                   {warnings[p.level]} · {display(p.a)} / {display(p.b)}
                 </p>
               ))}
-              {records.length > 1 && (
+              {(alerts.length > 0 || records.length > 1) && (
                 <p>
                   O catálogo é incompleto. A ausência de alerta não indica
                   segurança.

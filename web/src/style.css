@@ -811,14 +811,16 @@ input[type="checkbox"]:checked:before {
   color: var(--text);
   position: relative;
 }
-.calendar .marked:after {
-  content: "";
+.date-colors {
+  display: flex;
+  position: absolute;
+  bottom: 1px;
+  gap: 1px;
+}
+.date-colors i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--sky);
-  position: absolute;
-  bottom: 1px;
 }
 .calendar [aria-pressed="true"] {
   background: var(--fill);
@@ -1095,4 +1097,139 @@ main:has(.diary-list),
   text-align: left;
   margin: 0 10px;
   line-height: 1.4;
+}
+.location-map {
+  height: 260px;
+  isolation: isolate;
+  color: #161619;
+}
+.location-map a {
+  display: inline;
+  min-height: 0;
+}
+.location-map .leaflet-control-zoom a {
+  display: block;
+  color: #161619;
+}
+.qr,
+.welcome > button:first-child {
+  display: grid;
+  place-items: center;
+  margin: 20px auto;
+}
+.qr {
+  background: white;
+  width: fit-content;
+}
+.welcome {
+  max-width: 450px;
+  margin: auto;
+  padding-bottom: 20px;
+}
+.welcome h1 {
+  text-align: center;
+  margin-bottom: 18px;
+}
+.welcome h1 span {
+  color: var(--blue);
+  display: block;
+}
+.welcome svg,
+section button.row > svg:first-child:not(.muted) {
+  color: var(--blue);
+  flex-shrink: 0;
+}
+.welcome .row {
+  gap: 20px;
+}
+.welcome small {
+  display: block;
+  font-size: 15px;
+  margin-top: 4px;
+}
+.welcome p {
+  text-align: center;
+  font-size: 13px;
+}
+summary {
+  cursor: pointer;
+}
+details + details {
+  border-top: 1px solid var(--border);
+}
+.swipe,
+.swipe-actions {
+  display: flex;
+}
+.swipe .journal-row {
+  min-width: 0;
+  touch-action: pan-y;
+}
+.swipe-actions button {
+  width: 60px;
+  justify-content: center;
+  background: #c83732;
+  color: white;
+}
+.swipe-actions button:first-child {
+  background: #bd7300;
+}
+.leader {
+  display: grid;
+  width: 100%;
+  gap: 3px;
+  color: var(--text);
+  text-align: left;
+  font-size: 14px;
+}
+.leader i {
+  height: 10px;
+  border-radius: 3px;
+}
+.stats .tools .segmented {
+  flex-wrap: wrap;
+}
+.stats .tools .segmented button {
+  padding: 0 4px;
+}
+/* Keep the onboarding action clear of the floating add button. */
+.diary-list:has(> .welcome) > h1,
+.diary-list:has(> .welcome) > .tools {
+  display: none;
+}
+@media (max-width: 760px) {
+  .diary-list > .welcome > button:first-child {
+    margin: 10px auto;
+  }
+  .diary-list > .welcome img {
+    width: clamp(65px, 11dvh, 98px);
+  }
+  .diary-list > .welcome h1 {
+    font-size: clamp(23px, 6.7vw, 30px);
+    letter-spacing: -0.7px;
+    margin: 12px 0;
+  }
+  .diary-list > .welcome .row {
+    padding: 8px;
+    gap: 14px;
+  }
+  .diary-list > .welcome .primary {
+    margin: 10px 0;
+  }
+  main:has(.diary-list > .welcome) .new {
+    position: static;
+    margin: 6px auto;
+    transform: none;
+  }
+  .stats .tools .segmented {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-radius: 16px;
+  }
+  .stats .tools .segmented button {
+    font-size: 12px;
+  }
+  .stats .tools .segmented button:last-child {
+    grid-column: span 2;
+  }
 }
