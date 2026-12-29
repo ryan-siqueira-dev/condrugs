@@ -45,6 +45,7 @@ export type Substance = {
   effectsSummary?: string;
   addictionPotential?: string;
   toxicities?: string[];
+  saferUse?: string[];
   generalRisks?: string;
   longtermRisks?: string;
   interactions?: Record<keyof typeof warnings, string[]>;
@@ -290,4 +291,73 @@ export function tint(data: Journal, name: string) {
           ) % swatches.length
         ])
   );
+}
+
+// Compare only the current record with earlier personal entries. Unrelated
+// combinations must not leak into alerts while editing a different record.
+export function entryAlerts(
+  current: Intake,
+  owner: Experience | undefined,
+  items: Experience[],
+) {
+  if (current.consumer) return [];
+  const time = Date.parse(current.time);
+  const seen = new Set<string>([canonical(current.substance)]);
+  const alerts: ReturnType<typeof interactions> = [];
+  for (const item of items)
+    for (const other of item.records) {
+      if (other.consumer || other.id === current.id) continue;
+      const ago = time - Date.parse(other.time);
+      if (item.id !== owner?.id && !(ago >= 0 && ago < 48 * hour)) continue;
+      const name = canonical(other.substance);
+      if (!seen.has(name)) {
+        seen.add(name);
+        alerts.push(...interactions([current, other]));
+      }
+    }
+  return alerts;
+}
+
+// StatsScreen.swift splits the bar, but counts one occurrence per distinct
+// personal substance in the ranking, regardless of repeated entries.
+export function experienceShares(records: Intake[], filter = "") {
+  const names = [
+    ...new Set(
+      records.filter((r) => !r.consumer).map((r) => canonical(r.substance)),
+    ),
+  ].filter((n) => !filter || n === filter);
+  return names.map((name) => ({ name, weight: 1 / names.length }));
+}
+
+// Leave a marker for offline reconciliation. Removing a catalog profile
+// never removes a historical entry. Renaming moves its references together.
+export function changeProfile(data: Journal, previous: string, next: string) {
+  const profiles = { ...data.profiles, [previous]: { deleted: true } };
+  const favorites = data.favorites.flatMap((n) =>
+    n === previous ? (next ? [next] : []) : [n],
+  );
+  const units = Object.fromEntries(
+    Object.entries(data.units ?? {}).map(([id, u]) => [
+      id,
+      u.substanceName !== previous
+        ? u
+        : next
+          ? { ...u, substanceName: next }
+          : { ...u, isArchived: true },
+    ]),
+  );
+  const experiences = !next
+    ? data.experiences
+    : data.experiences.map((e) =>
+        e.records.some((r) => r.substance === previous)
+          ? {
+              ...e,
+              updatedAt: new Date().toISOString(),
+              records: e.records.map((r) =>
+                r.substance === previous ? { ...r, substance: next } : r,
+              ),
+            }
+          : e,
+      );
+  return { ...data, profiles, experiences, units, favorites };
 }

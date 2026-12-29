@@ -53,6 +53,15 @@ try {
   };
   for (const method of ["GET", "PUT"]) {
     assert.equal(
+      (
+        await fetch(server.url + "/api/journal", {
+          method,
+          headers: { ...headers, "X-Journal-Schema": "3" },
+        })
+      ).status,
+      426,
+    );
+    assert.equal(
       (await fetch(server.url + "/api/journal", { method, headers })).status,
       426,
     );

@@ -221,7 +221,7 @@ function Graph({
               );
             })}
             {events.map((e) => (
-              <g key={e.id}>
+              <g key={e.id} color={e.color}>
                 <title>{e.text}</title>
                 {pin(Date.parse(e.time), true)}
                 <text

@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (id.endsWith("/src/catalog.json")) return "catalog";
+            if (id.endsWith("/src/guides.json")) return "guides";
             if (id.includes("/node_modules/zod/")) return "validation";
           },
         },

@@ -53,7 +53,13 @@ export function Sheet({
     dialog.showModal();
     // React's autoFocus runs before the dialog is visible on initial mount.
     dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      // Native close events on detached dialogs do not reach the document.
+      queueMicrotask(() =>
+        window.dispatchEvent(new Event("journal-sheet-closed")),
+      );
+    };
   }, []);
   return (
     <dialog aria-label={title} ref={ref} onCancel={close}>

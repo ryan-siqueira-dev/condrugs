@@ -57,6 +57,7 @@ function DoseScale({ ranges, unit }: { ranges: Range[]; unit: string }) {
 }
 
 type Props = {
+  custom?: boolean;
   scale?: Scale;
   amount: string;
   value?: number;
@@ -70,6 +71,7 @@ type Props = {
 };
 
 export function DoseCard({
+  custom,
   scale,
   amount,
   value,
@@ -112,12 +114,13 @@ export function DoseCard({
             aria-label="Quantidade"
             aria-describedby="dose-range"
             inputMode="decimal"
-            placeholder="Dose pura"
+            placeholder={custom ? "Quantidade" : "Dose pura"}
             data-level={active?.level}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
           />
           <input
+            readOnly={custom}
             aria-label="Unidade"
             list="units"
             autoCapitalize="none"

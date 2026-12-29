@@ -230,3 +230,173 @@ test("unidades do iOS preservam quantidade original e incerteza sem inventar uma
   assert.equal(parseAmount(orphan).value, undefined);
   assert.equal(totals([known, missing])[0].amount.value, undefined);
 });
+
+import { entryAlerts } from "../src/substances.ts";
+import { convert } from "../src/units.ts";
+test("janela entre experiências, participantes, limite e edição", () => {
+  const prior = {
+    ...r,
+    id: "prior",
+    substance: "MDMA",
+    time: "2025-12-31T00:00",
+  };
+  const item = { id: "other", records: [prior] };
+  assert.equal(entryAlerts(r, undefined, [item]).length, 1);
+  assert.equal(
+    entryAlerts({ ...r, consumer: "B" }, undefined, [item]).length,
+    0,
+  );
+  assert.equal(entryAlerts({ ...r, id: prior.id }, item, [item]).length, 0);
+  assert.equal(
+    entryAlerts({ ...r, time: "2026-01-02T00:00" }, undefined, [item]).length,
+    0,
+  );
+  assert.equal(
+    entryAlerts({ ...r, time: "2026-01-02T00:00" }, item, [item]).length,
+    1,
+  );
+});
+test("biblioteca iOS, notas coloridas e avaliação geral sobrevivem ao merge", async () => {
+  const time = 1767000000000;
+  const u = {
+    id: 1,
+    creationDate: time,
+    name: "Lote",
+    substanceName: "Teste",
+    administrationRoute: "ORAL",
+    unit: "item",
+    unitPlural: "itens",
+    originalUnit: "mg",
+    dose: 3,
+    isEstimate: true,
+    estimatedDoseStandardDeviation: 1,
+    isArchived: true,
+    note: "A",
+  };
+  const incoming = await decodeBackup(
+    JSON.stringify({
+      customUnits: [u],
+      experiences: [
+        {
+          creationDate: time,
+          ingestions: [
+            {
+              substanceName: "Teste",
+              time,
+              dose: 2,
+              customUnitId: 1,
+              isDoseAnEstimate: true,
+              estimatedDoseStandardDeviation: 0.5,
+            },
+          ],
+          ratings: [{ option: "minus" }],
+          timedNotes: [{ time, note: "N", color: "BLUE" }],
+        },
+      ],
+    }),
+    "",
+  );
+  const local = merge(empty, incoming);
+  const next = reconcile(empty, local, {
+    ...empty,
+    settings: { hideInfo: true },
+  });
+  const unit = Object.values(next.units)[0],
+    e = next.experiences[0];
+  assert.equal(unit.isArchived, true);
+  assert.equal(unit.administrationRoute, "oral");
+  assert.equal(e.events[0].text, "−");
+  assert.equal(e.events[1].color, "#007aff");
+  const converted = convert(unit, 2, true, 0.5);
+  for (const [k, v] of Object.entries(converted))
+    assert.equal(e.records[0][k], v);
+  assert.equal(
+    convert({ ...unit, dose: undefined }, 2, false).value,
+    undefined,
+  );
+  assert.deepEqual(next.settings, { hideInfo: true });
+});
+import { experienceShares } from "../src/substances.ts";
+test("uma experiência divide o gráfico sem duplicar registros nem pessoas", () => {
+  const list = [
+    r,
+    second,
+    { ...r, substance: "Exemplo" },
+    { ...r, substance: "Outro", consumer: "Participante" },
+  ];
+  assert.deepEqual(experienceShares(list), [
+    { name: "Caffeine", weight: 0.5 },
+    { name: "Exemplo", weight: 0.5 },
+  ]);
+  assert.deepEqual(experienceShares(list, "Exemplo"), [
+    { name: "Exemplo", weight: 1 },
+  ]);
+  assert.deepEqual(experienceShares(list, "Outro"), []);
+});
+import { sprayValues } from "../src/units.ts";
+test("conversão reversível, sem somar arredondamentos ou dividir por zero", () => {
+  const sample = { numSprays: 10, contentInMl: 2 };
+  const result = sprayValues(sample, 2, 3, false, 100);
+  assert.deepEqual(result, { mass: 30, volume: 3, adjusted: 30 });
+  assert.deepEqual(sprayValues(sample, 2, 30, true, 100), result);
+  assert.equal(sprayValues(sample, 0, 30, true), undefined);
+  assert.equal(sprayValues(sample, 2, 30, true, 101).adjusted, undefined);
+});
+import { changeProfile } from "../src/substances.ts";
+test("renomear move as referências e remover preserva o histórico", () => {
+  const state = {
+    ...empty,
+    profiles: { Teste: { custom: true } },
+    experiences: [{ id: "a", records: [{ ...r, substance: "Teste" }] }],
+    units: { a: { substanceName: "Teste" } },
+    favorites: ["Teste"],
+  };
+  const renamed = changeProfile(state, "Teste", "Novo");
+  assert.equal(renamed.experiences[0].records[0].substance, "Novo");
+  assert.equal(renamed.units.a.substanceName, "Novo");
+  assert.deepEqual(renamed.favorites, ["Novo"]);
+  const removed = changeProfile(state, "Teste", "");
+  assert.deepEqual(removed.experiences, state.experiences);
+  assert.equal(removed.units.a.isArchived, true);
+  assert(removed.profiles.Teste.deleted);
+  assert.equal(state.profiles.Teste.deleted, undefined);
+});
+import { windows } from "../src/intervals.ts";
+test("intervalos de tolerância preservam frações de dia e priorizam a faixa cheia", () => {
+  const a = { substance: "Caffeine", time: "2026-01-01T09:00" };
+  const result = windows(
+    [a, a, { ...a, time: "2026-01-07T18:00" }],
+    "2026-01-01",
+    "2026-01-31",
+  );
+  assert.deepEqual(
+    result.bands
+      .get(a.substance)
+      .map((v) => [
+        (v.start - result.left) / hour,
+        (v.end - result.left) / hour,
+        v.opacity,
+      ]),
+    [
+      [0, 120, 1],
+      [120, 144, 0.5],
+      [144, 264, 1],
+      [264, 396, 0.5],
+    ],
+  );
+  assert.equal(result.days.get(a.substance), 17);
+  assert.equal(
+    windows([a], "2026-01-09", "2026-01-12").days.get(a.substance),
+    3,
+  );
+});
+test("auditoria referencia todos os destinos Swift e os respectivos arquivos locais", () => {
+  const audit = readFileSync("docs/auditoria-ios.md", "utf8");
+  const files = readdirSync("../PsychonautWiki Journal", {
+    recursive: true,
+  }).filter((f) => f.endsWith("Screen.swift"));
+  for (const path of files) assert(audit.includes(encodeURI(path)), path);
+  for (const [, path] of audit.matchAll(/\]\((\.\.[^)]+)\)/g))
+    assert(existsSync("docs/" + decodeURI(path)), path);
+});
+import { readdirSync, existsSync } from "node:fs";
