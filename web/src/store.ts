@@ -429,8 +429,7 @@ async function connect(
     if (err instanceof SessionExpired) throw err;
     if (!saved && !(err instanceof TypeError || err instanceof DOMException))
       throw err;
-    if (!old)
-      throw Error("Conecte o Tailscale e ligue o PC para o primeiro acesso.");
+    if (!old) throw Error("Conecte-se ao servidor para o primeiro acesso.");
   }
   if (saved && !(await store.isCurrent())) throw new SessionExpired();
   return { data, store };

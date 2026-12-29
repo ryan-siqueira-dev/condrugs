@@ -1,5 +1,6 @@
 {
   "framework": "vite",
+  "regions": ["gru1"],
   "headers": [
     {
       "source": "/(.*)",

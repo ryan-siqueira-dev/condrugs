@@ -4,7 +4,15 @@ Adaptação pessoal independente do [PsychonautWiki Journal para iOS](https://gi
 
 A [auditoria por tela](docs/auditoria-ios.md) relaciona os destinos Swift às telas React e descreve as diferenças conhecidas.
 
-## Uso no PC e no iPhone
+## Produção na Vercel e no Supabase
+
+Abra [ConDrugs](https://condrugs.vercel.app) em todos os aparelhos. No iPhone, adicione o novo endereço à Tela de Início e entre pelo ícone com o e-mail e a senha habituais. Selecione a opção de manter o acesso e aguarde “Sincronizado”. O login salvo e alterações offline pertencem à origem anterior. Guarde o app antigo até conferir os registros e exportar eventuais alterações pendentes. A cópia local em Docker é independente. Evite editar nas duas versões.
+
+A raiz de publicação é `web/`. A Vercel usa `JOURNAL_EMAIL`, `JOURNAL_HASH`, `JOURNAL_SECRET` e `DATABASE_URL` como segredos do servidor. A URL aponta para o pooler transacional do Supabase com o usuário `condrugs_app`. O certificado público em `api/_ca.js` é o Supabase Root 2021 CA. O banco precisa da migração em `supabase/migrations`, de uma senha exclusiva para a função de banco e de uma linha inicial em `condrugs.journal` com id 1, revisão e envelope cifrado originais. Só habilite a produção depois de conferir essa cópia.
+
+A API aceita até 4 MiB por envelope cifrado. Na primeira alteração do dia, o banco guarda a versão anterior em `condrugs.history` e descarta cópias com 30 dias ou mais. Exporte também backups criptografados pelo app. Para testar com uma sessão fictícia, rode `node --env-file=/caminho/privado/cloud.env tests/cloud.mjs` com a URL do banco já inicializado. O teste cria e revoga uma autorização temporária e verifica a rejeição de uma revisão inválida.
+
+## Alternativa local com Docker no PC e no iPhone
 
 Conecte o Tailscale e abra o endereço privado do Journal indicado por `tailscale serve status` nos dois aparelhos. No Safari do iPhone, use Compartilhar → Adicionar à Tela de Início → Abrir como App da Web. Abra pelo ícone e faça o primeiro login com o PC ligado. Aguarde “Sincronizado”. Salve antes de sair.
 

@@ -189,7 +189,7 @@ function Preferences({
         {store.remembered
           ? "Acesso salvo neste aparelho. O diário abre sem senha, inclusive offline. O temporizador só vale para sessões sem acesso salvo. Bloquear diário remove o acesso salvo deste navegador."
           : store.awaitingLogin
-            ? "Para salvar o acesso, ligue o PC e conecte o Tailscale. Até lá, o diário bloqueia " +
+            ? "Para salvar o acesso, conecte-se ao servidor. Até lá, o diário bloqueia " +
               lockText(minutes) +
               "."
             : "Sessão temporária. O diário bloqueia " +
@@ -223,9 +223,10 @@ function Preferences({
       </section>
       {message && <p role="status">{message}</p>}
       <p>
-        Os registros ficam criptografados neste aparelho e no PC. Conecte o
-        Tailscale para sincronizar. Antes de limpar os dados do site, confira a
-        sincronização e exporte um backup. Guarde sua senha em local seguro.
+        Os registros ficam criptografados neste aparelho e no servidor.
+        Conecte-se à rede para sincronizar. Antes de limpar os dados do site,
+        confira a sincronização e exporte um backup. Guarde sua senha em local
+        seguro.
       </p>
       <Extras data={data} commit={commit} toggle={toggleEye} />{" "}
       <h3>Aplicativo</h3>
@@ -237,8 +238,8 @@ function Preferences({
         <div className="info">
           <p>
             No Safari, toque em Compartilhar e depois em Adicionar à Tela de
-            Início. Abra o app instalado com o PC ligado e o Tailscale conectado
-            antes de usá-lo offline.
+            Início. Abra o app instalado com conexão ao servidor antes de usá-lo
+            offline.
           </p>
         </div>
         <a className="row" href="/COPYING.txt" target="_blank" rel="noreferrer">
